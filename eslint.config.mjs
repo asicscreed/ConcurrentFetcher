@@ -12,6 +12,7 @@ export default tseslint.config(
           '@stylistic/ts': stylistic
         },
         rules: {
+            '@typescript-eslint/no-non-null-assertion': 'off',
             '@stylistic/ts/indent': ['warn', 2]
         }
     }
