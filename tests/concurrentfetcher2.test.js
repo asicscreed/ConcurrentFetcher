@@ -129,15 +129,15 @@ describe('ConcurrentFetcher', () => {
         expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
-    it('ConcurrentFetcher - handle force text', async () => {
-      const requests = [{ url: 'https://example.com/api/1', forceText: true }];
+    it('ConcurrentFetcher - handle forceReader', async () => {
+      const requests = [{ url: 'https://example.com/api/1', forceReader: true }];
       fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
 
       mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result1' }), headers: new Map([["content-type","application/json"]])});
 
       const result = await fetcher.concurrentFetch();
-       const errors = result.filter(answer => answer.status === 'rejected');
-       const results = result.filter(answer => answer.status !== 'rejected');
+      const errors = result.filter(answer => answer.status === 'rejected');
+      const results = result.filter(answer => answer.status !== 'rejected');
 
       expect(results.length).toEqual(1);
       if (results.length > 0) {
