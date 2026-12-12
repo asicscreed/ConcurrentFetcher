@@ -1,248 +1,517 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <title>ConcurrentFetcher test</title>
-  <script type="text/javascript" src="../../dist/concurrentfetcher.iife.min.js"></script>
-  <style>
-    body {
-      font-family: Arial, Helvetica, sans-serif;
-    }
-  </style>
-<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ConcurrentFetcher: live demo</title>
+<meta name="claude:search" content="Interactive showcase of ConcurrentFetcher, a TypeScript wrapper around the Fetch API. Run four live scenarios (parallel requests with a concurrency limit, retries with backoff, timeouts and cancellation, streamed downloads with progress) and watch each request as a timeline lane next to the code. Similar to a network waterfall chart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#edf0f5; --surface:#fff; --ink:#101b33; --muted:#566280; --line:#d5dbe6; --track:#f3f5f9;
+  --accent:#3556f0; --ok:#0e8f76; --bad:#cf3f36; --wait:#b57b00; --abort:#7d869b; --on:#fff;
+  --code-bg:#0f1830; --code-ink:#dce3f7;
+  --sans:'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b1020; --surface:#131b33; --ink:#e8ecf8; --muted:#98a3c0; --line:#26304d; --track:#0f1628;
+    --accent:#7b93ff; --ok:#2fc9a8; --bad:#ff7a70; --wait:#f0b73a; --abort:#7c86a3; --on:#07101f;
+    --code-bg:#0a0f1f;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b1020; --surface:#131b33; --ink:#e8ecf8; --muted:#98a3c0; --line:#26304d; --track:#0f1628;
+  --accent:#7b93ff; --ok:#2fc9a8; --bad:#ff7a70; --wait:#f0b73a; --abort:#7c86a3; --on:#07101f;
+  --code-bg:#0a0f1f;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.5}
+.wrap{max-width:1120px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:clamp(2.4rem,6vw,4rem);line-height:1;letter-spacing:-.02em;margin:0 0 14px;font-weight:700}
+.lede{font-size:1.2rem;max-width:34em;margin:0 0 10px}
+.note{color:var(--muted);max-width:44em;margin:0 0 32px;font-size:.95rem}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.tab{font:inherit;font-weight:500;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:8px 16px;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.scen-head h2{margin:0 0 4px;font-size:1.5rem;letter-spacing:-.01em}
+.scen-head p{margin:0 0 18px;color:var(--muted);max-width:46em}
+.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start}
+@media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.code{background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:18px 18px;overflow-x:auto}
+.code pre{margin:0;font:400 13px/1.65 var(--mono);white-space:pre}
+.tc{color:#7c8aad}.ts{color:#9be3c4}.tk{color:#a9b8ff}.tn{color:#f6c979}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
+.ctls{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;flex:1 1 auto;font-size:.9rem}
+.ctl{display:flex;gap:8px;align-items:center;font-family:var(--mono);font-size:12.5px}
+.ctl output{min-width:2.4em;color:var(--accent);font-weight:500}
+.ctl input[type=range]{width:110px;accent-color:var(--accent)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button.b{font:500 .9rem var(--sans);border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+button.b.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button.b:disabled{opacity:.45;cursor:not-allowed}
+.lanes{display:grid;gap:6px}
+.lane{display:grid;grid-template-columns:92px minmax(0,1fr) 104px;gap:10px;align-items:center}
+.lname{font:500 12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lstat{font:400 12px var(--mono);color:var(--muted);text-align:right;white-space:nowrap}
+.lstat.ok{color:var(--ok)}.lstat.bad{color:var(--bad)}
+.track{position:relative;height:30px;background-color:var(--track);border-radius:6px;overflow:hidden;
+  background-image:linear-gradient(to right,var(--line) 1px,transparent 1px)}
+.seg{position:absolute;top:6px;height:18px;min-width:2px;border-radius:4px;overflow:hidden;white-space:nowrap;
+  font:500 10.5px/18px var(--mono);color:var(--on);padding-left:5px;font-style:normal}
+.seg.ok{background:var(--ok)}.seg.bad{background:var(--bad)}.seg.ab{background:var(--abort)}
+.seg.fly{background:repeating-linear-gradient(115deg,var(--accent) 0 8px,color-mix(in srgb,var(--accent) 65%,var(--surface)) 8px 16px);
+  background-size:23px 100%;animation:run .7s linear infinite}
+.seg.w{background:none;border-bottom:2px dashed var(--wait);border-radius:0;color:var(--wait);padding-left:3px}
+.seg.q{background:none;border-bottom:2px dotted var(--abort);border-radius:0}
+@keyframes run{to{background-position:23px 0}}
+@media (prefers-reduced-motion:reduce){.seg.fly{animation:none}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;color:var(--muted);margin:12px 0 0}
+.legend i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:5px;vertical-align:baseline}
+.meta{display:flex;flex-wrap:wrap;gap:4px 18px;font:400 12px var(--mono);color:var(--muted);margin:14px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+.results{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.res{display:grid;grid-template-columns:92px 44px minmax(0,1fr);gap:10px;align-items:baseline;font-size:.85rem}
+.res b{font:500 12px var(--mono);overflow:hidden;text-overflow:ellipsis}
+.res .tag{font:500 11px var(--mono);border-radius:4px;padding:1px 6px;text-align:center;color:var(--on)}
+.res.ok .tag{background:var(--ok)}.res.bad .tag{background:var(--bad)}
+.res code{font:400 12px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.use{margin-top:56px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start}
+@media (max-width:900px){.use{grid-template-columns:minmax(0,1fr)}}
+.use h2{margin:0 0 8px;font-size:1.5rem;letter-spacing:-.01em}
+.use p{margin:0 0 10px;color:var(--muted)}
+.use code.i{font:500 .9em var(--mono);color:var(--ink)}
+</style>
+</head>
 <body>
-<h1>Test of various settings of the ConcurrentFetcher javascript class</h1>
-<h3>Backend for the requests are <a href="https://jsonplaceholder.typicode.com/">JSONPlaceholder</a> and <a href="https://httpbin.org">httpbin.org</a></h3> 
-<h4>The tests fetches <i>photos</i> and <i>comments</i> from JSONPlaceholder - and - a single call to httpbin.org to show request headers.</h4>
-<p>More examples:
- <a href="./blobexample1.html">Blob Example1</a>
-, <a href="./php_example1.html">Abort Example1</a>
-, <a href="./bigimage1.html">Large Image Example1</a>
-, <a href="./abortonerror.html">Abort On Error</a>
-</p>
-<p>Examples shown in README.md:
- <a href="./example1.html">Example1</a>
-, <a href="./example2.html">Example2</a>
-</p>
-<label for="idno">Id number to fetch:</label>
-<input type="number" name="idno" id="idno" value="10"/>
-&nbsp;<label for="noofreq">No. of requests:</label>
-<input type="number" name="noofreq" id="noofreq" value="3"/>
-<label for="checkAbortOnError">&nbsp;&nbsp;AbortOnError</label>
-<input type="checkbox" id="checkAbortOnError" name="checkAbortOnError">
-<br>
-<br><u>RESULTS1:</u><br><code id="result1Code"></code>
-<br><u>RESULTS2:</u><br><code id="result2Code"></code>
-<br><u>ERRORS:</u><br><code id="errorsCode"></code>
-<br><u>PROGRESS:</u><br><code id="progressCode"></code>
-<br>
-<br><button id="btn1" onclick="void();">runCallbacksAndAbortAll</button><p>
-Fetches both <i>photos</i> and <i>comments</i>. The (starting) "Id number to fetch" is taken from the above input. The "No. of requests" generates that number of requests (changing Id number accordingly).
-<span>Expect to se the entire test succeed and responses in RESULT1: and RESULT2:. The sequential requests will not be responding in order. That is the point of it all ;-)</span>
-<br><br><b>abortAll:</b> When <i>photo id</i> #11 is returned to the callback (in RESULT1:) - then it will abort all subsequent/pending requests! - and it will be obvious that something extraordinary happened. If <i>photo id</i> 11 is processed last - then the cancellation will have no effect...
-<br><i>Example showing <a href="./php_example1.html">cancellation of a single request</a></i>
-</p>
-<br><button id="btn3" onclick="void();">runWithoutCallback</button><p>
-The parameters are the same as for the above (runCallbacksAndAbortAll) test.
-When running without callback there will be only 1 response - and that happens when all requests are done processing. Progress will indicate that the requests are processing - and you will notice that they don't finish in the sequence (req.id) they were started. But the content of the total response will be in sequence!
-<br>If any error occur then it will be returned as part of the total response.
-</p>
-<br><button id="btn4" onclick="void();">runWithHeadersAndFail</button><p>Calls httpbin to show headers being received. "Accept","Content-Type" and "Accept-Language" is requested.
-<br>And then calls an invalid url (returns 404) - with and without callback - and with and without retry - to show how an error situation is being handled. Check the console log: It must show how many fetches that have been requested. There must be 4!. 1 for <i>httpbin</i> and 2 for <i>jsonplaceholder</i> and 1 extra retry. Furthermore some browers raises the fetch (http) 404 error - others do not...
-<br>IF AbortOnError is being checked, then all further processing stops after the first error has been raised...
-<br>No matter which error situation occurs, then it must be (able to be) catched by the solution.
-</p>
+<div class="wrap">
+  <header>
+    <h1>ConcurrentFetcher</h1>
+    <p class="lede">Run many fetch requests at once, with retries, timeouts, cancellation and progress. One <code style="font:500 .9em var(--mono)">await</code>, one array of results.</p>
+    <p class="note">Every request below goes to a small simulated API built into this page, so the demo runs anywhere. Swap the urls for your own endpoints and the same code runs unchanged.</p>
+  </header>
+
+  <main>
+    <div class="tabs" role="tablist" id="tabs" aria-label="Scenarios"></div>
+    <div class="scen-head"><h2 id="sTitle"></h2><p id="sBlurb"></p></div>
+    <div class="cols">
+      <div class="code"><pre id="code" tabindex="0" aria-label="Example code"></pre></div>
+      <div class="panel">
+        <div class="bar">
+          <div class="ctls" id="ctls"></div>
+          <div class="btns" id="btns"></div>
+        </div>
+        <div class="lanes" id="lanes"></div>
+        <p class="legend">
+          <span><i style="background:var(--accent)"></i>in flight</span>
+          <span><i style="background:var(--ok)"></i>200</span>
+          <span><i style="background:var(--bad)"></i>error status</span>
+          <span><i style="background:var(--abort)"></i>aborted</span>
+          <span><i style="border-bottom:2px dashed var(--wait);height:6px"></i>retry wait</span>
+          <span><i style="border-bottom:2px dotted var(--abort);height:6px"></i>queued</span>
+        </p>
+        <div class="meta"><span id="prog">completed 0 / 0</span><span id="firstErr">first error: none</span><span>grid lines = 1 s</span></div>
+        <ol class="results" id="results" aria-live="polite"></ol>
+      </div>
+    </div>
+
+    <section class="use">
+      <div>
+        <h2>Add it to your page</h2>
+        <p>The compiled file defines one global, which is itself called <code class="i">ConcurrentFetcher</code>. Rename the class when you destructure it so the names do not collide.</p>
+      </div>
+      <div class="code"><pre id="useCode"></pre></div>
+    </section>
+  </main>
+</div>
+<script src="../../dist/concurrentfetcher.iife.min.js"></script>
 <script>
-'option strict';
+const { ConcurrentFetcher: Fetcher, FetchError } = ConcurrentFetcher;
+const $ = (s) => document.querySelector(s);
 
-const idnoInput = document.getElementById('idno');
-const noofreqInput = document.getElementById('noofreq');
-const checkAbortOnError = document.getElementById('checkAbortOnError');
-const progressDiv = document.getElementById('progressCode');
-const result1Div = document.getElementById('result1Code');
-const result2Div = document.getElementById('result2Code');
-const errorDiv = document.getElementById('errorsCode');
-    
-const runCallbacksAndAbortAll = document.getElementById('btn1');
-runCallbacksAndAbortAll.onclick = async function runCallbacksAndAbortAll() {
-  const getidno = parseInt(idnoInput.value);
-  const noofreq = parseInt(noofreqInput.value);
-  progressDiv.innerHTML = '';
-  result1Div.innerHTML = '';
-  result2Div.innerHTML = '';
-  errorDiv.innerHTML = '';
-  const progressCallback = (uniqueId, completed, total, byteComplete, byteTotal) => {
-    progressDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+': '+completed+'/'+total+'<br>';
-  };
-  const requests = [];
-  for (let ii = 0, reqid = 0; ii < noofreq && ii < 100 && ii < (500-getidno); ii++) {
-    reqid = getidno+ii;
-    requests.push({
-      url: 'https://jsonplaceholder.typicode.com/photos/'+reqid,
-      fetchOptions: { method: 'GET' },
-      callback: (uniqueId, data, error, abortManager) => {
-        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' photos Error: '+error.message+'<br>';
-        else result1Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' photos id:'+data.id+' - '+data.title+'<br>';
-        if (data && data.id === 11) abortManager.abortAll(); // NB! Aborts all
-      }
-    });
-    requests.push({
-      url: 'https://jsonplaceholder.typicode.com/comments/'+reqid,
-      fetchOptions: { method: 'GET' },
-      callback: (uniqueId, data, error, abortManager) => {
-        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' comments Error: '+error.message+'<br>';
-        else result2Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' comments id:'+data.id+' - '+data.name+'<br>';
-      },
-    });
-  }
-
-  const starttime = Date.now();
-  const abortOnError = checkAbortOnError.checked;
-  const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
-  fetcher.concurrentFetch({ progressCallback, abortOnError })
-  .then((fetchResult) => {
-      if (fetcher.getErrorRaised()) {
-          progressDiv.innerHTML += Date.now()+' First error raised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
-      } else {
-          progressDiv.innerHTML += Date.now()+' NO ERRORS!<br>';
-      }
-      progressDiv.innerHTML += Date.now()+' ALL PROCESSING IS COMPLETED NOW! TOOK: '+(Date.now()-starttime)+'ms.<br>';
-  })
-  .catch((e) => {
-      console.error(e);
-      progressDiv.innerHTML += Date.now()+' ERROR HAS BEEN CATCHED - WHICH SHOULD NOT HAPPEN! '+e.message;
-  });
+/* ---------- simulated API: stands in for a real server ---------- */
+const realFetch = window.fetch.bind(window);
+const NAMES = ['Ada','Grace','Linus','Margaret','Dennis','Barbara','Ken','Radia'];
+let sim = null;
+const reason = (sig) => sig.reason || new DOMException('Aborted', 'AbortError');
+const sleep = (ms, sig) => new Promise((res, rej) => {
+  if (sig && sig.aborted) return rej(reason(sig));
+  const t = setTimeout(() => { sig && sig.removeEventListener('abort', ab); res(); }, ms);
+  const ab = () => { clearTimeout(t); rej(reason(sig)); };
+  sig && sig.addEventListener('abort', ab, { once: true });
+});
+const json = (obj, status = 200, extra = {}) =>
+  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', ...extra } });
+function makeBody(size) {
+  let s = '{"rows":[', i = 0;
+  while (s.length < size - 20) s += (i ? ',' : '') + '{"i":' + (i++) + ',"v":"xxxxxxxxxxxxxxxxxxxxxxxx"}';
+  return s + ']}';
 }
-
-const runWithoutCallback = document.getElementById('btn3');
-runWithoutCallback.onclick = async function runWithoutCallback() {
-  const getidno = parseInt(idnoInput.value);
-  const noofreq = parseInt(noofreqInput.value);
-  progressDiv.innerHTML = '';
-  result1Div.innerHTML = '';
-  result2Div.innerHTML = '';
-  errorDiv.innerHTML = '';
-  const progressCallback = (uniqueId, completed, total, byteComplete, byteTotal) => {
-    progressDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+': '+completed+'/'+total+'<br>';
-  };
-  const requests = [];
-  for (let ii = 0, reqid = 0; ii < noofreq && ii < 100 && ii < (500-getidno); ii++) {
-    reqid = getidno+ii;
-    requests.push(
-        { url: 'https://jsonplaceholder.typicode.com/comments/'+reqid },
-        { url: 'https://jsonplaceholder.typicode.com/photos/'+reqid }
-    );
-  }
-  const starttime = Date.now();
-  const abortOnError = checkAbortOnError.checked;
-  const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
-  fetcher.concurrentFetch({ progressCallback, abortOnError })
-  .then((fetchResult) => {
-      if (fetcher.getErrorRaised()) {
-          progressDiv.innerHTML += Date.now()+' First error raised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
-          const rejected = fetchResult.filter(answer => answer.status === 'rejected');
-          if (rejected.length > 0 ) {
-              progressDiv.innerHTML += Date.now()+' Detailed errors: '+JSON.stringify(rejected)+'<br>';
-          } else {
-              progressDiv.innerHTML += Date.now()+' THIS SHOULD NOT HAPPEN! firstErrorRaised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
-          }
-      } else {
-          progressDiv.innerHTML += Date.now()+' NO ERRORS!<br>';
-      }
-      let gotData = false;
-      for (let i = 0; i < fetchResult.length; i++) {
-          if (fetchResult[i].status !== 'rejected') {
-              gotData = true;
-              const dataContent = fetchResult[i].value; 
-              if (dataContent.data.name) {
-                  result2Div.innerHTML += Date.now()+' - req.id:'+dataContent.id+' comments id:'+dataContent.data.id+' - '+dataContent.data.name+'<br>';
-              } else {
-                  result1Div.innerHTML += Date.now()+' - req.id:'+dataContent.id+' photos id:'+dataContent.data.id+' - '+dataContent.data.title+'<br>';
-              }
-          }
-      }
-      if (!gotData) {
-          progressDiv.innerHTML += Date.now()+' RESULT IS EMPTY (which is NOT expected) <br>';
-      }
-      progressDiv.innerHTML += Date.now()+' ALL PROCESSING IS COMPLETED NOW! TOOK: '+(Date.now()-starttime)+'ms.<br>';
-  })
-  .catch((e) => {
-      console.error(e);
-      progressDiv.innerHTML += Date.now()+' ERROR HAS BEEN CATCHED - WHICH SHOULD NOT HAPPEN! '+e.message;
-  });
-}
-
-const runWithHeadersAndFail = document.getElementById('btn4');
-runWithHeadersAndFail.onclick = async function runWithHeadersAndFail() {
-  progressDiv.innerHTML = '';
-  result1Div.innerHTML = '';
-  result2Div.innerHTML = '';
-  errorDiv.innerHTML = '';
-  const progressCallback = (uniqueId, completed, total, byteComplete, byteTotal) => {
-    progressDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+': '+completed+'/'+total+'<br>';
-  };
-  const requests = [
-    { url: 'https://httpbin.org/headers',
-      fetchOptions: {
-        credentials: 'include',
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json; charset=utf-8',
-          'Accept-Language': 'de, en-gb;q=0.8, en;q=0.7'
-        }
-      },
-      callback: (uniqueId, data, error, abortManager) => {
-        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' Callback got error: '+JSON.stringify(error)+'<br>';
-        else result1Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' headers:'+JSON.stringify(data)+'<br>';
-      }
-    },
-    { url: 'https://jsonplaceholder.typicode.com/invalid-url', fetchOptions: { headers: { 'mode': 'cors' } } },
-    { url: 'https://jsonplaceholder.typicode.com/invalid-url/',
-      fetchOptions: { method: 'GET', headers: { 'Accept': 'multipart/form-data' } },
-      maxRetries: 1,
-      statusCodesToRetry: [[100, 199], [404, 429], [500, 599]],
-      callback: (uniqueId, data, error, abortManager) => {
-        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' Callback got error: '+JSON.stringify(error)+' - '+error.message+'<br>';
-        else result1Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' results id:'+data.id+' - '+data.name+'<br>';
-      }
+window.fetch = async function (input, init = {}) {
+  const url = typeof input === 'string' ? input : (input.url || String(input));
+  if (!url.startsWith('/api/') || !sim) return realFetch(input, init);
+  const s = sim, signal = init.signal;
+  const id = s.ids[url], n = (s.hits[url] = (s.hits[url] || 0) + 1);
+  s.emit('start', id);
+  let ended = false;
+  const end = (status) => { if (!ended) { ended = true; s.emit('end', id, status); } };
+  try {
+    const p = new URL(url, location.href).pathname;
+    if (p.startsWith('/api/users/')) {
+      const k = +p.split('/').pop();
+      await sleep(350 + (k * 173) % 900, signal);
+      end(200);
+      return json({ id: k, name: NAMES[k % NAMES.length], plan: k % 2 ? 'free' : 'pro' });
     }
-  ];
+    if (p === '/api/flaky') {
+      await sleep(250, signal);
+      if (n <= 2) { end(503); return json({ error: 'upstream unavailable' }, 503); }
+      end(200); return json({ status: 'recovered', attempt: n });
+    }
+    if (p === '/api/ratelimited') {
+      await sleep(200, signal);
+      if (n === 1) { end(429); return json({ error: 'slow down' }, 429, { 'retry-after': '1' }); }
+      end(200); return json({ status: 'ok', attempt: n });
+    }
+    if (p === '/api/missing') {
+      await sleep(700, signal);
+      end(404); return json({ error: 'No such user' }, 404);
+    }
+    if (p.startsWith('/api/slow/')) {
+      const ms = +p.split('/').pop();
+      await sleep(ms, signal);
+      end(200); return json({ waited: ms });
+    }
+    if (p.startsWith('/api/exports/')) {
+      await sleep(250, signal);
+      const bytes = new TextEncoder().encode(makeBody(240 * 1024));
+      let pos = 0;
+      const rs = new ReadableStream({
+        async pull(ctrl) {
+          try { await sleep(45, signal); } catch (e) { end('aborted'); ctrl.error(e); return; }
+          if (pos >= bytes.length) { ctrl.close(); end(200); return; }
+          ctrl.enqueue(bytes.subarray(pos, pos + 8192)); pos += 8192;
+        },
+        cancel() { end('aborted'); }
+      });
+      return new Response(rs, { status: 200, headers: { 'content-type': 'application/json', 'content-length': String(bytes.length) } });
+    }
+    end(404); return json({ error: 'unknown route' }, 404);
+  } catch (e) { end('aborted'); throw e; }
+};
 
-  const starttime = Date.now();
-  const abortOnError = checkAbortOnError.checked;
-  const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
-  fetcher.concurrentFetch({ progressCallback, abortOnError })
-  .then((fetchResult) => {
-      if (fetcher.getErrorRaised()) {
-          progressDiv.innerHTML += Date.now()+' First error raised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
-          const rejected = fetchResult.filter(answer => answer.status === 'rejected');
-          if (rejected.length > 0 ) {
-              progressDiv.innerHTML += Date.now()+' Detailed errors: '+JSON.stringify(rejected)+'<br>';
-          } else {
-              progressDiv.innerHTML += Date.now()+' THIS SHOULD NOT HAPPEN! firstErrorRaised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
-          }
-      } else {
-          progressDiv.innerHTML += Date.now()+' NO ERRORS!<br>';
-      }
-      let gotData = false;
-      for (let i = 0; i < fetchResult.length; i++) {
-          if (fetchResult[i].status !== 'rejected') {
-              gotData = true;
-              const dataContent = fetchResult[i].value; 
-              result2Div.innerHTML += Date.now()+' - Tracking req.id:'+dataContent.id+' JSON:'+JSON.stringify(dataContent)+'<br>';
-          }
-      }
-      if (!gotData) {
-          progressDiv.innerHTML += Date.now()+' RESULT IS EMPTY (which is NOT expected) <br>';
-      }
-      progressDiv.innerHTML += Date.now()+' ALL PROCESSING IS COMPLETED NOW! TOOK: '+(Date.now()-starttime)+'ms.<br>';
-  })
-  .catch((e) => {
-      console.error(e);
-      progressDiv.innerHTML += Date.now()+' ERROR HAS BEEN CATCHED - WHICH SHOULD NOT HAPPEN! '+e.message;
+/* ---------- scenarios: what runs, and the code shown beside it ---------- */
+const SCEN = {
+  parallel: {
+    tab: 'Parallel',
+    title: 'Eight requests, one await',
+    blurb: 'Lower the concurrency limit and requests wait in the queue for a free slot. Results come back in request order, however they finished.',
+    span: 4000,
+    controls: [{ key: 'concurrency', label: 'concurrency', type: 'range', min: 1, max: 8, value: 3 }],
+    build: (c) => ({
+      items: [1,2,3,4,5,6,7,8].map((n) => ({ requestId: 'user-' + n, url: '/api/users/' + n })),
+      options: { concurrency: c.concurrency }
+    }),
+    code: (c) => `const { ConcurrentFetcher: Fetcher } = ConcurrentFetcher;
+const fetcher = new Fetcher(
+  [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+    requestId: 'user-' + n,
+    url: '/api/users/' + n,
+  }))
+);
+const results = await fetcher.concurrentFetch({
+  concurrency: ${c.concurrency},   // at most ${c.concurrency} in flight
+  progressCallback: (id, done, total) => {
+    status.textContent = done + ' / ' + total;
+  },
+});
+for (const r of results) {   // same order as the requests
+  if (r.ok) show(r.data);
+  else console.warn(r.id, r.message);
+}`
+  },
+  retries: {
+    tab: 'Retries',
+    title: 'Retries, backoff and Retry-After',
+    blurb: 'The flaky endpoint fails twice with a 503. The rate-limited one answers 429 with Retry-After. The missing one is a 404, which is never retried. Set maxRetries to 0 to see every failure.',
+    span: 4200,
+    controls: [{ key: 'maxRetries', label: 'maxRetries', type: 'range', min: 0, max: 4, value: 3 }],
+    build: (c) => ({
+      items: [
+        { requestId: 'flaky', url: '/api/flaky', maxRetries: c.maxRetries, retryDelay: 300, retryBackoff: 2 },
+        { requestId: 'rate-limited', url: '/api/ratelimited', maxRetries: c.maxRetries, retryDelay: 300 },
+        { requestId: 'missing', url: '/api/missing', maxRetries: c.maxRetries },
+        { requestId: 'healthy', url: '/api/users/1' },
+      ],
+      options: {}
+    }),
+    code: (c) => `const { ConcurrentFetcher: Fetcher, FetchError } = ConcurrentFetcher;
+const fetcher = new Fetcher([
+  { requestId: 'flaky', url: '/api/flaky',
+    maxRetries: ${c.maxRetries}, retryDelay: 300, retryBackoff: 2 },
+    // waits 300 ms, then 600 ms, then 1200 ms
+  { requestId: 'rate-limited', url: '/api/ratelimited',
+    maxRetries: ${c.maxRetries}, retryDelay: 300 },
+    // the Retry-After header (1 s) wins over retryDelay
+  { requestId: 'missing', url: '/api/missing',
+    maxRetries: ${c.maxRetries} },   // a 404 is never retried
+  { requestId: 'healthy', url: '/api/users/1' },
+]);
+const results = await fetcher.concurrentFetch();
+const bad = results.find((r) => !r.ok);
+if (bad && bad.error instanceof FetchError) {
+  console.log(bad.error.status, bad.error.body);
+}`
+  },
+  cancel: {
+    tab: 'Timeouts and abort',
+    title: 'Timeouts and cancellation',
+    blurb: 'Press Run, then abort the manual request while it is in flight. The timeout request gives up on its own after 900 ms. Tick abortOnError and the first failure cancels everything still running.',
+    span: 6500,
+    controls: [{ key: 'abortOnError', label: 'abortOnError', type: 'check', value: false }],
+    actions: [
+      { label: "abort('manual')", fn: () => fetcher && fetcher.abort('manual') },
+      { label: 'abortAll()', fn: () => fetcher && fetcher.abortAll() },
+    ],
+    build: (c) => ({
+      items: [
+        { requestId: 'quick', url: '/api/users/2' },
+        { requestId: 'timeout', url: '/api/slow/5000', abortTimeout: 900 },
+        { requestId: 'manual', url: '/api/slow/6000' },
+        { requestId: 'late', url: '/api/slow/2500' },
+        { requestId: 'broken', url: '/api/missing' },
+      ],
+      options: { abortOnError: c.abortOnError }
+    }),
+    code: (c) => `const { ConcurrentFetcher: Fetcher } = ConcurrentFetcher;
+const fetcher = new Fetcher([
+  { requestId: 'quick',   url: '/api/users/2' },
+  { requestId: 'timeout', url: '/api/slow/5000',
+    abortTimeout: 900 },            // TimeoutError after 900 ms
+  { requestId: 'manual',  url: '/api/slow/6000' },
+  { requestId: 'late',    url: '/api/slow/2500' },
+  { requestId: 'broken',  url: '/api/missing' },   // fails with a 404
+]);
+stopOne.onclick = () => fetcher.abort('manual');   // one request
+stopAll.onclick = () => fetcher.abortAll();        // everything
+await fetcher.concurrentFetch({
+  abortOnError: ${c.abortOnError},
+});`
+  },
+  streams: {
+    tab: 'Progress and Blob',
+    title: 'Streamed downloads with byte progress',
+    blurb: 'forceReader reads the body in chunks and reports bytes as they arrive. Once a response is larger than cutoffAmount (in KB) it is returned as a Blob instead of parsed JSON. Raise the cutoff above 240 to get the parsed object back.',
+    span: 2600,
+    controls: [{ key: 'cutoff', label: 'cutoffAmount (KB)', type: 'range', min: 50, max: 300, step: 50, value: 100 }],
+    build: (c) => ({
+      items: [
+        { requestId: 'full', url: '/api/exports/full.json', forceReader: true },
+        { requestId: 'capped', url: '/api/exports/capped.json', forceReader: true, cutoffAmount: c.cutoff },
+      ],
+      options: {}
+    }),
+    code: (c) => `const { ConcurrentFetcher: Fetcher } = ConcurrentFetcher;
+const fetcher = new Fetcher([
+  { requestId: 'full',   url: '/api/exports/full.json',
+    forceReader: true },
+  { requestId: 'capped', url: '/api/exports/capped.json',
+    forceReader: true, cutoffAmount: ${c.cutoff} },
+]);
+const results = await fetcher.concurrentFetch({
+  progressCallback: (id, done, total, bytes, totalBytes) => {
+    if (total === 0) show(id, bytes, totalBytes);   // chunk progress
+  },
+});
+// 'full'   -> parsed JSON object
+// 'capped' -> ${c.cutoff >= 240 ? 'parsed JSON object (240 KB is under the cutoff)' : 'Blob (240 KB is over the cutoff)'}`
+  },
+};
+
+const USE_CODE = `<script src="concurrentfetcher.iife.min.js"><\/script>
+<script>
+  // the global is a namespace, so rename on the way out
+  const { ConcurrentFetcher: Fetcher, FetchError } = ConcurrentFetcher;
+
+  const results = await new Fetcher([
+    { url: '/api/users/1' },
+    { url: '/api/users/2', maxRetries: 2 },
+  ]).concurrentFetch({ concurrency: 4 });
+<\/script>`;
+
+/* ---------- small helpers ---------- */
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function hl(code) {
+  return esc(code).replace(/(\/\/.*$)|(`[^`]*`|'[^'\n]*')|\b(const|await|new|if|else|for|of|instanceof|true|false)\b|\b(\d+)\b/gm,
+    (m, c, s, k) => c ? `<span class="tc">${m}</span>` : s ? `<span class="ts">${m}</span>` : k ? `<span class="tk">${m}</span>` : `<span class="tn">${m}</span>`);
+}
+const kb = (n) => (n / 1024).toFixed(0);
+
+/* ---------- UI state ---------- */
+let cur = 'parallel', running = false, runId = 0, fetcher = null;
+let lanes = [], t0 = 0, endT = 0, span = 4000, raf = 0;
+const now = () => performance.now() - t0;
+
+function cfg() {
+  return Object.fromEntries(SCEN[cur].controls.map((c) => {
+    const el = $('#c_' + c.key);
+    return [c.key, c.type === 'range' ? +el.value : el.checked];
+  }));
+}
+function drawCode() { $('#code').innerHTML = hl(SCEN[cur].code(cfg())); }
+
+function mountScenario() {
+  const sc = SCEN[cur];
+  $('#sTitle').textContent = sc.title;
+  $('#sBlurb').textContent = sc.blurb;
+  $('#ctls').innerHTML = sc.controls.map((c) => c.type === 'range'
+    ? `<label class="ctl">${c.label}<input type="range" id="c_${c.key}" min="${c.min}" max="${c.max}" step="${c.step || 1}" value="${c.value}"><output>${c.value}</output></label>`
+    : `<label class="ctl"><input type="checkbox" id="c_${c.key}"${c.value ? ' checked' : ''}>${c.label}</label>`).join('');
+  $('#ctls').querySelectorAll('input').forEach((i) => i.addEventListener('input', () => {
+    const o = i.parentElement.querySelector('output'); if (o) o.textContent = i.value; drawCode();
+  }));
+  $('#btns').innerHTML = '<button class="b primary" id="run">Run requests</button>' +
+    (sc.actions || []).map((a, i) => `<button class="b" data-a="${i}" disabled>${a.label}</button>`).join('');
+  $('#run').onclick = run;
+  $('#btns').querySelectorAll('[data-a]').forEach((b) => b.onclick = () => sc.actions[+b.dataset.a].fn());
+  drawCode();
+  initLanes(sc.build(cfg()).items);
+  $('#results').innerHTML = '';
+  $('#prog').textContent = 'completed 0 / ' + lanes.length;
+  $('#firstErr').textContent = 'first error: none';
+}
+
+function initLanes(items) {
+  lanes = items.map((it) => ({ id: it.requestId, url: it.url, attempts: [], bytes: 0, total: 0, done: null }));
+  $('#lanes').innerHTML = lanes.map((l, i) =>
+    `<div class="lane"><span class="lname" title="${esc(l.id)}">${esc(l.id)}</span><div class="track" id="tr${i}"></div><span class="lstat" id="st${i}">idle</span></div>`).join('');
+  span = SCEN[cur].span; endT = 0; t0 = performance.now();
+  draw();
+}
+
+function seg(cls, s, e, label) {
+  const w = Math.max(e - s, 0);
+  return `<i class="seg ${cls}" style="left:${(s / span * 100).toFixed(2)}%;width:${(w / span * 100).toFixed(2)}%">${label === undefined ? '' : label}</i>`;
+}
+function describeError(err) {
+  return err instanceof FetchError ? 'FetchError ' + err.status : err.name;
+}
+function draw() {
+  const t = running ? now() : endT;
+  if (running) while (t > span * 0.96) span *= 1.4;
+  lanes.forEach((l, i) => {
+    const tr = $('#tr' + i), st = $('#st' + i);
+    if (!tr) return;
+    let h = '';
+    const first = l.attempts.length ? l.attempts[0].s : (l.done ? l.done.at : (running ? t : 0));
+    if (first > 30) h += seg('q', 0, first);
+    l.attempts.forEach((a, k) => {
+      if (k > 0) h += seg('w', l.attempts[k - 1].e, a.s, Math.round(a.s - l.attempts[k - 1].e) + 'ms');
+      const cls = a.e == null ? 'fly' : a.status === 200 ? 'ok' : a.status === 'aborted' ? 'ab' : 'bad';
+      h += seg(cls, a.s, a.e == null ? t : a.e, a.status == null ? '' : a.status);
+    });
+    const last = l.attempts[l.attempts.length - 1];
+    if (last && last.e != null && last.status !== 200 && last.status !== 'aborted' && !l.done && running) h += seg('w', last.e, t, '');
+    tr.style.backgroundSize = (1000 / span * 100) + '% 100%';
+    tr.innerHTML = h;
+    let text = 'idle', cls = 'lstat';
+    if (l.done) { text = l.done.ok ? 'ok' : l.done.label; cls += l.done.ok ? ' ok' : ' bad'; }
+    else if (running) {
+      if (l.bytes) text = kb(l.bytes) + (l.total ? ' / ' + kb(l.total) : '') + ' KB';
+      else if (!last) text = 'queued';
+      else if (last.e == null) text = l.attempts.length > 1 ? 'attempt ' + l.attempts.length : 'in flight';
+      else text = 'retry wait';
+    }
+    st.className = cls; st.textContent = text;
   });
 }
+function loop() { draw(); if (running) raf = requestAnimationFrame(loop); }
+
+function summary(r) {
+  if (r.ok) {
+    const d = r.data;
+    if (d instanceof Blob) return `Blob, ${kb(d.size)} KB, ${d.type}`;
+    if (typeof d === 'string') return d.slice(0, 100);
+    if (d && d.rows) return `object with ${d.rows.length} rows`;
+    return JSON.stringify(d);
+  }
+  const e = r.error;
+  let s = `${e.name}: ${e.message}`;
+  if (e instanceof FetchError && e.body) s += `, body ${e.body}`;
+  return s;
+}
+
+async function run() {
+  if (running) return;
+  const sc = SCEN[cur], my = ++runId;
+  const { items, options } = sc.build(cfg());
+  initLanes(items);
+  const s = { ids: {}, hits: {} };
+  items.forEach((it) => { s.ids[it.url] = it.requestId; });
+  s.emit = (type, id, status) => {
+    if (my !== runId) return;
+    const l = lanes.find((x) => x.id === id); if (!l) return;
+    if (type === 'start') l.attempts.push({ s: now(), e: null, status: null });
+    else { const a = l.attempts[l.attempts.length - 1]; if (a && a.e == null) { a.e = now(); a.status = status; } }
+  };
+  sim = s;
+  items.forEach((it) => {
+    it.callback = (id, data, err) => {
+      if (my !== runId) return;
+      const l = lanes.find((x) => x.id === id);
+      l.done = { ok: !err, at: now(), label: err ? describeError(err) : '' };
+    };
+  });
+  fetcher = new Fetcher(items);
+  running = true;
+  $('#run').disabled = true; $('#run').textContent = 'Running…';
+  $('#btns').querySelectorAll('[data-a]').forEach((b) => b.disabled = false);
+  $('#ctls').querySelectorAll('input').forEach((i) => i.disabled = true);
+  $('#results').innerHTML = ''; $('#firstErr').textContent = 'first error: none';
+  $('#prog').textContent = 'completed 0 / ' + items.length;
+  t0 = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+
+  const results = await fetcher.concurrentFetch({
+    ...options,
+    progressCallback: (id, done, total, bytes, totalBytes) => {
+      if (my !== runId) return;
+      if (total > 0) $('#prog').textContent = `completed ${done} / ${total}`;
+      else { const l = lanes.find((x) => x.id === id); if (l) { l.bytes = bytes; l.total = totalBytes; } }
+    }
+  });
+  if (my !== runId) return;
+  running = false; endT = now(); cancelAnimationFrame(raf); draw();
+  $('#prog').textContent = `completed ${results.length} / ${results.length}`;
+  const fe = fetcher.getErrorRaised();
+  $('#firstErr').textContent = 'first error: ' + (fe ? fe.id : 'none');
+  $('#results').innerHTML = results.map((r) =>
+    `<li class="res ${r.ok ? 'ok' : 'bad'}"><b title="${esc(r.id)}">${esc(r.id)}</b><span class="tag">${r.ok ? 'ok' : 'fail'}</span><code>${esc(summary(r))}</code></li>`).join('');
+  $('#run').disabled = false; $('#run').textContent = 'Run again';
+  $('#btns').querySelectorAll('[data-a]').forEach((b) => b.disabled = true);
+  $('#ctls').querySelectorAll('input').forEach((i) => i.disabled = false);
+}
+
+function selectScenario(key) {
+  if (running && fetcher) fetcher.abortAll();
+  runId++; running = false; cancelAnimationFrame(raf);
+  cur = key;
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.k === key)));
+  mountScenario();
+}
+
+$('#tabs').innerHTML = Object.entries(SCEN).map(([k, v]) =>
+  `<button class="tab" role="tab" data-k="${k}" aria-selected="${k === cur}">${v.tab}</button>`).join('');
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) selectScenario(b.dataset.k); });
+$('#useCode').innerHTML = hl(USE_CODE);
+selectScenario(cur);
+run();
 </script>
 </body>
 </html>

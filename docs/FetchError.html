@@ -28,9 +28,9 @@
 
 <header>
     
-        <h2><span class="attribs"><span class="type-signature"></span></span>FetchError<span class="signature">(message, url, status)</span><span class="type-signature"></span></h2>
+        <h2><span class="attribs"><span class="type-signature"></span></span>FetchError<span class="signature">(message, url, status, details)</span><span class="type-signature"></span></h2>
         
-            <div class="class-description"><p>FetchError class to encapsulate fetch errors.</p></div>
+            <div class="class-description"><p>FetchError encapsulates a non-OK HTTP response.</p></div>
         
     
 </header>
@@ -45,7 +45,7 @@
     
 
     
-    <h4 class="name" id="FetchError"><span class="type-signature"></span>new FetchError<span class="signature">(message, url, status)</span><span class="type-signature"></span></h4>
+    <h4 class="name" id="FetchError"><span class="type-signature"></span>new FetchError<span class="signature">(message, url, status, details)</span><span class="type-signature"></span></h4>
     
 
     
@@ -117,6 +117,9 @@
 <span class="param-type">string</span>
 |
 
+<span class="param-type">URL</span>
+|
+
 <span class="param-type">Request</span>
 
 
@@ -151,6 +154,29 @@
             
 
             <td class="description last"><p>The http error status</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>details</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">FetchErrorDetails</span>
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>(optional) extra response details</p></td>
         </tr>
 
     
@@ -260,7 +286,7 @@
 </div>
 
 <nav>
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="AbortManager.html">AbortManager</a></li><li><a href="ConcurrentFetcher.html">ConcurrentFetcher</a></li><li><a href="FetchError.html">FetchError</a></li><li><a href="JsonParseError.html">JsonParseError</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="AbortManager.html">AbortManager</a></li><li><a href="ConcurrentFetcher.html">ConcurrentFetcher</a></li><li><a href="FetchError.html">FetchError</a></li><li><a href="JsonParseError.html">JsonParseError</a></li></ul><h3>Global</h3><ul><li><a href="global.html#anySignal">anySignal</a></li><li><a href="global.html#parseRetryAfter">parseRetryAfter</a></li></ul>
 </nav>
 
 <br class="clear">

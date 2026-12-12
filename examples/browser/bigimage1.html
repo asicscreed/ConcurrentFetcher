@@ -52,7 +52,7 @@
 <p><b>Explanation:</b>
  First you have to enter an url for an image to fetch. Then hit <i>Get image!</i> and the completion of the fetching will be shown in both logging of percentages and in the progress bar. Finally the image (if valid) will be shown in the bottom of the page.
 <br><i>Plain fetch:</i> will fetch the image without the ConcurrentFetcher class - but the result is the same. This only shows - in the code - how much is actually going on...
-<br>If you don't choose a large image, then you would proably notice progression from 0% to 100% in 1 step.
+<br>If you <i>don't</i> choose a large image, then you would proably notice progression from 0% to 100% in just 1 step.
 </p>
 <p>[<a href="./">BACK TO START</a>]</p>
 <br><br>
@@ -236,9 +236,11 @@ async function concurrentFetchImage(bigimageblobStr) {
       }
       let gotData = false;
       for (let i = 0; i < fetchResult.length; i++) {
-          if (fetchResult[i].status !== 'rejected') {
+          //if (fetchResult[i].status !== 'rejected') {
+          if (fetchResult[i].ok) {
               gotData = true;
-              const dataContent = fetchResult[i].value; 
+              //const dataContent = fetchResult[i].value; 
+              const dataContent = fetchResult[i];
         myLog.innerHTML += '<br>'+Date.now()+' - Got blob. Took '+(Date.now()-starttime)+'ms. - now loading image...<br>';
         const blob = dataContent.data;
         const img = document.createElement('img');

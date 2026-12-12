@@ -1,60 +1,79 @@
 /**
- * FetchError class to encapsulate fetch errors.
+ * FetchError encapsulates a non-OK HTTP response.
  */
 export class FetchError extends Error {
-  url: string | Request;
+  url: string | URL | Request;
   status: number;
+  statusText: string;
+  /** Response headers (useful for e.g. Retry-After, X-Request-Id). */
+  headers?: Headers;
+  /** (Truncated) response body text, when it could be read. APIs often put the real error message here. */
+  body?: string;
+  /** Parsed Retry-After header (429/503 only), in ms. */
+  retryAfterMs?: number;
 
   /**
    * @param {string} message - The Fetch request error message
-   * @param {string | Request} url - The url request that failed
+   * @param {string | URL | Request} url - The url request that failed
    * @param {number} status - The http error status
+   * @param {FetchErrorDetails} details - (optional) extra response details
    */
-  constructor(message: string, url: string | Request, status: number) {
+  constructor(
+    message: string,
+    url: string | URL | Request,
+    status: number,
+    details: FetchErrorDetails = {},
+  ) {
     super(message);
-    //this.name = this.constructor.name; minified...
-    this.name = 'FetchError';
+    Object.setPrototypeOf(this, new.target.prototype); // safe for ES5 targets
+    this.name = 'FetchError'; // literal on purpose: constructor.name breaks when minified
     this.url = url;
     this.status = status;
+    this.statusText = details.statusText ?? '';
+    this.headers = details.headers;
+    this.body = details.body;
+    this.retryAfterMs = details.retryAfterMs;
   }
 }
 
+export interface FetchErrorDetails {
+  statusText?: string;
+  headers?: Headers;
+  body?: string;
+  retryAfterMs?: number;
+}
+
 /**
- * JsonParseError class to encapsulate JSON parse errors.
+ * JsonParseError encapsulates JSON parse errors.
  */
 export class JsonParseError extends SyntaxError {
-  url: string | Request;
+  url: string | URL | Request;
 
   /**
    * @param {string} message - The JSON parse error message
-   * @param {string | Request} url - The url request that failed
+   * @param {string | URL | Request} url - The url request that failed
    */
-  constructor(message: string, url: string | Request) {
+  constructor(message: string, url: string | URL | Request) {
     super(message);
-    //this.name = this.constructor.name; minified...
+    Object.setPrototypeOf(this, new.target.prototype);
     this.name = 'JsonParseError';
     this.url = url;
   }
 }
 
 /**
- * AbortManager class to handle more AbortControllers.
+ * AbortManager handles several AbortControllers, one per unique id.
  * @see AbortController {@link https://developer.mozilla.org/en-US/docs/Web/API/AbortController}
  */
 export class AbortManager {
-  private controllers: Map<string, AbortController>;
+  private controllers = new Map<string, AbortController>();
 
   /**
-   */
-  constructor() {
-    this.controllers = new Map<string, AbortController>();
-  }
-
-  /**
-   * Creates a new AbortController for a fetch request identified by a Unique Id.
+   * Creates a new AbortController for the given unique id.
+   * An existing controller with the same id is replaced (not aborted).
    *
    * @param {string} uniqueId - Unique Id (or identifier)
-   * @returns {AbortController.AbortSignal}  - This signal can be passed to the asynchronous request.
+   * @returns {AbortSignal} - This signal can be passed to the asynchronous request.
    */
   createSignal(uniqueId: string): AbortSignal {
     const controller = new AbortController();
@@ -63,10 +82,7 @@ export class AbortManager {
   }
 
   /**
-   * Local abort operation.
-   * Aborts the operation associated with the Unique Id.
-   *
-   * @param {string} uniqueId - (optional) Unique Id (or identifier)
+   * Aborts the operation associated with the unique id.
    */
   abort(uniqueId: string): void {
     const controller = this.controllers.get(uniqueId);
@@ -75,8 +91,15 @@ export class AbortManager {
       this.controllers.delete(uniqueId);
     }
   }
+
   /**
-   * Global abort operation.
+   * Forgets the controller for a finished request (does not abort it).
+   */
+  release(uniqueId: string): void {
+    this.controllers.delete(uniqueId);
+  }
+
+  /**
    * Aborts all running and pending requests.
    */
   abortAll(): void {
@@ -85,49 +108,17 @@ export class AbortManager {
   }
 }
 
-export interface ConcurrentFetchResponse {
-  id: string;
-  stamp: number;
-  data?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-  error?: Error;
-  message?: string;
-}
+/** Inclusive [min, max] HTTP status range. */
+export type StatusRange = readonly [number, number];
 
-//export interface PromiseResultValue<T> {
-//    status: string;
-//    value: T;
-//}
-
-//type PromiseSettledResult<T> = PromiseFulfilledResult<T> | PromiseRejectedResult;
-
-export type myCallback = (
+export type ResponseCallback = (
   uniqueId: string,
-  data: any, // eslint-disable-line @typescript-eslint/no-explicit-any
+  data: unknown,
   error: Error | null,
   abortManager: AbortManager,
 ) => void;
 
-export interface RequestItem {
-  url: string | Request;
-  fetchOptions?: RequestInit;
-  callback?: myCallback;
-  requestId?: string;
-  maxRetries?: number;
-  statusCodesToRetry?: number[][];
-  retryDelay?: number;
-  abortTimeout?: number;
-  forceReader?: boolean;
-  cutoffAmount?: number;
-}
-
-//export interface ConcurrentFetchResponse {
-// results could also be { uniqueId: string; data: any }[];
-//  results: any[];
-// then errors should be { uniqueId: string; error: Error }[];
-//  errors: { uniqueId: string; url: string | Request; error: Error }[];
-//}
-
-export type myprogressCallback = (
+export type ProgressCallback = (
   uniqueId: string,
   completedRequestCount: number,
   totalRequestCount: number,
@@ -135,618 +126,619 @@ export type myprogressCallback = (
   totalByteCount: number,
 ) => void;
 
+/** @deprecated use ResponseCallback */
+export type myCallback = ResponseCallback;
+/** @deprecated use ProgressCallback */
+export type myprogressCallback = ProgressCallback;
+
+export interface RequestItem {
+  url: string | URL | Request;
+  fetchOptions?: RequestInit;
+  callback?: ResponseCallback;
+  requestId?: string;
+  maxRetries?: number;
+  statusCodesToRetry?: readonly StatusRange[];
+  retryDelay?: number;
+  /** Multiplier applied to retryDelay per attempt (delay = retryDelay * retryBackoff ** attempt). Defaults to 1 (fixed delay). */
+  retryBackoff?: number;
+  /** Randomize each computed retry delay between 50% and 100% to avoid thundering herds. Defaults to false. Not applied to Retry-After. */
+  retryJitter?: boolean;
+  /** Allow retrying POST/PATCH (non-idempotent) requests. Defaults to false. */
+  retryNonIdempotent?: boolean;
+  abortTimeout?: number;
+  forceReader?: boolean;
+  cutoffAmount?: number;
+}
+
 export interface ConcurrentFetchOptions {
-  progressCallback?: myprogressCallback;
+  progressCallback?: ProgressCallback;
   abortOnError?: boolean;
+  /** Maximum number of requests in flight at once. Defaults to unlimited. */
+  concurrency?: number;
+}
+
+export interface ConcurrentFetchSuccess<T = unknown> {
+  ok: true;
+  id: string;
+  stamp: number;
+  data: T;
+}
+
+export interface ConcurrentFetchFailure {
+  ok: false;
+  id: string;
+  stamp: number;
+  error: Error;
+  message: string;
+}
+
+export type ConcurrentFetchResult<T = unknown> =
+  | ConcurrentFetchSuccess<T>
+  | ConcurrentFetchFailure;
+
+/** @deprecated use ConcurrentFetchResult */
+export type ConcurrentFetchResponse = ConcurrentFetchResult;
+
+// ---------------------------------------------------------------------------
+// Internals
+// ---------------------------------------------------------------------------
+
+const DEFAULT_RETRY_RANGES: readonly StatusRange[] = [
+  [429, 429],
+  [500, 599],
+];
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE', 'TRACE']);
+const DEFAULT_ACCEPT = 'application/json, text/*;q=0.9, */*;q=0.8';
+const JSON_CONTENT_TYPE = /^application\/(?:[\w.-]+\+)?json(?=$|[;\s])/i;
+const MAX_ERROR_BODY_CHARS = 2000;
+const MAX_RETRY_AFTER_MS = 60_000;
+
+interface ResolvedRequest {
+  id: string;
+  url: string | URL | Request;
+  init: RequestInit;
+  signal: AbortSignal;
+  method: string;
+  maxRetries: number;
+  statusCodesToRetry: readonly StatusRange[];
+  retryDelay: number;
+  retryBackoff: number;
+  retryJitter: boolean;
+  retryNonIdempotent: boolean;
+  forceReader: boolean;
+  cutoffAmount: number;
+  progressCallback?: ProgressCallback;
+}
+
+interface RunState {
+  total: number;
+  completed: number;
+  /** True only when abortOnError was enabled and has been triggered. */
+  aborted: boolean;
+  abortOnError: boolean;
+  progressCallback?: ProgressCallback;
+}
+
+interface ChunkReadResult {
+  chunks: Uint8Array[];
+  exceededCutoff: boolean;
+}
+
+function isRequest(url: unknown): url is Request {
+  return typeof Request !== 'undefined' && url instanceof Request;
+}
+
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+function getAbortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+function safeCall(label: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`${label} failed:`, err);
+  }
+}
+
+/** AbortSignal.any with a fallback for older runtimes. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any(signals);
+  }
+  const controller = new AbortController();
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      break;
+    }
+    s.addEventListener('abort', () => controller.abort(s.reason), { once: true });
+  }
+  return controller.signal;
+}
+
+/** Parses a Retry-After header (seconds or HTTP date) into ms, capped. */
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  let ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+  if (!Number.isFinite(ms)) return undefined;
+  ms = Math.max(0, ms);
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
+}
+
+function inRanges(status: number, ranges: readonly StatusRange[]): boolean {
+  return ranges.some(([min, max]) => status >= min && status <= max);
 }
 
 /**
- * ConcurrentFetcher class, which manages concurrent fetch requests and cancellation.
+ * ConcurrentFetcher manages concurrent fetch requests, retries and cancellation.
  *
  * Built upon:
  * - Fetch API {@link https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API}
- * - and AbortController {@link https://developer.mozilla.org/en-US/docs/Web/API/AbortController}
- * @see Fetch API {@link https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API}
- * @see AbortController {@link https://developer.mozilla.org/en-US/docs/Web/API/AbortController}
+ * - AbortController {@link https://developer.mozilla.org/en-US/docs/Web/API/AbortController}
  */
 export class ConcurrentFetcher {
-  private requests: RequestItem[];
-  //private errors: { uniqueId: string; url: string | Request; error: Error }[];
-  private abortManager: AbortManager;
-  //private abortOnError: boolean;
-  //private abortedOnError: boolean;
-  private firstErrorRaised: ConcurrentFetchResponse | null;
-  //private commonErrors = {
-  //  invalidOperation: 'Invalid operation',
-  //  unAuthorized: 'You are not authorized to use this function',
-  //};
+  private readonly requests: RequestItem[];
+  private readonly ids: string[];
+  private readonly abortManager = new AbortManager();
+  private firstErrorRaised: ConcurrentFetchFailure | null = null;
+  private running = false;
 
   /**
-   * @param {array} RequestItem - An array of:
-   * - URL: the URL (or resource) for the fetch request. This can be any one of:
-   *   - a string containing the URL
-   *   - an object, such an instance of URL, which has a stringifier that produces a string containing the URL
-   *   - a Request instance
-   * - (optional) fetch options: an object containing options to configure the request.
-   * - (optional) callback object: callback for the response handling:
-   *   - uniqueId: Either the supplied Request Id or the generated Id.
-   *   - data: result from the request. Is null when an error is raised.
-   *   - error: If not null, then an error have occurred for that request
-   *   - abortManager: To be used when aborting all subsequent fetch processing: abortManager.abortAll();
-   * - (optional) Request Id: Must identify each request uniquely. Required for error handling and for the caller or callback to refer each request.
-   *   - Generated if not given. Known as id/uniqueId throughout the solution.
-   * - (optional) maxRetries: failed requests will retry up to maxRetries times with a retryDelay between each retry. Defaults to 0 (zero) meaning no retries.
-   * - (optional) statusCodesToRetry: The HTTP response status codes that will automatically be retried.
-   *   - Defaults to: [[100, 199], [429, 429], [500, 599]]
-   * - (optional) retryDelay: delay in ms between each retry. Defaults to 1000 = 1 second.
-   * - (optional) abortTimeout: automatically aborts the request after this specified time (in ms).
-   * - (optional) forceReader: Reads response.body instead of either text, json or blob data. Defaults to false. See also cutoffAmount.
-   * - (optional) cutoffAmount: when response content is bigger than cutoffAmount (in KB!) - then response.body will be read in chunks. AND The result will be a blob object (even when reading text and json!). Defaults to 0 (zero) - meaning: no special treatment.
-   *   - blob data will be read in chunks if either forceReader (is true) or cutoffAmount (is reached).
-   *   - text/json data will be read in chunks if forceReader (is true) and returned as a string.
-   *   - text/json data will be read in chunks if cutoffAmount (is reached) and returned as blob data.
+   * @param {RequestItem[]} requests - An array of:
+   * - url: a string, a URL object or a Request instance.
+   * - (optional) fetchOptions: options passed to fetch(). Your `signal` (if any) is combined with
+   *   the internal abort/timeout signals. `headers` are merged over the defaults (see below).
+   * - (optional) callback: called per request with (uniqueId, data, error, abortManager).
+   *   The result is ALSO included in the returned array.
+   * - (optional) requestId: must be unique. Generated from the index if not given.
+   * - (optional) maxRetries: retries after the first attempt. Defaults to 0 (no retries).
+   *   Network failures (fetch() rejecting with a TypeError) are retried as well as the status codes below.
+   * - (optional) statusCodesToRetry: inclusive [min, max] ranges. Defaults to [[429, 429], [500, 599]].
+   * - (optional) retryDelay: delay in ms between retries. Defaults to 1000.
+   *   A Retry-After header (429/503) takes precedence (capped at 60 s).
+   * - (optional) retryBackoff: multiplier per attempt. Defaults to 1 (fixed delay).
+   * - (optional) retryJitter: randomize the computed delay (50-100%). Defaults to false.
+   * - (optional) retryNonIdempotent: allow retrying POST/PATCH. Defaults to false.
+   * - (optional) abortTimeout: aborts the request after this time in ms. Covers ALL attempts and delays.
+   * - (optional) forceReader: read response.body in chunks (enables byte-level progress).
+   *   JSON is still parsed; text is decoded using the response charset (default UTF-8).
+   * - (optional) cutoffAmount: when response size exceeds this many KB (checked against Content-Length
+   *   and, when streaming, cumulative bytes read), the body is returned as a Blob (also for text/json!).
+   *   Independent of forceReader. Defaults to 0 (off).
+   *
+   * Default headers (only when `url` is not a Request): `Accept: application/json, text/*;q=0.9, *\/*;q=0.8`,
+   * plus `Content-Type: application/json; charset=UTF-8` when the body is a string and no Content-Type is set.
+   * For FormData/URLSearchParams/Blob bodies the browser sets Content-Type itself.
    */
   constructor(requests: RequestItem[]) {
     if (!Array.isArray(requests)) {
-      throw this.CommonError('InvalidArgument', 'requests');
+      throw this.commonError('InvalidArgument', 'requests');
     }
-    const reqLen = requests.length;
-    if (reqLen < 1) {
-      throw this.CommonError('ArgumentEmpty', 'requests');
+    if (requests.length < 1) {
+      throw this.commonError('ArgumentEmpty', 'requests');
     }
-    const reqArr = [];
-    // When requestId is not set, then uniqueId is made from the index => hence the push(i)
-    // Fails when requestId is set to a number (0=>number<reqlen) that collides with the index.
-    for (let i = 0; i < reqLen; i++) {
-      reqArr.push(i);
-    }
-    for (let i = 0; i < reqLen; i++) {
-      if (requests[i].requestId) {
-        if (reqArr.includes(requests[i].requestId)) {
-          throw this.CommonError(
-            'DuplicateKey',
-            'requestId = ' + requests[i].requestId,
-          );
-        } else {
-          reqArr.push(requests[i].requestId);
-        }
+    const seen = new Set<string>();
+    this.ids = requests.map((request, index) => {
+      if (!request || request.url === undefined || request.url === null) {
+        throw this.commonError('ArgumentMissing', `requests[${index}].url`);
       }
-    }
-    this.requests = requests;
-    //this.errors = [];
-    this.abortManager = new AbortManager();
-    //this.abortOnError = false;
-    //this.abortedOnError = false;
-    this.firstErrorRaised = null;
-  }
-
-  /**
-   * Helper method to introduce a delay (in milliseconds)
-   */
-  delay(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  /**
-   * Retry logic for each individual fetch request
-   */
-  async fetchWithRetry<T>(
-    url: string | Request,
-    fetchWithSignal: RequestInit,
-    uniqueId: string,
-    maxRetries: number,
-    statusCodesToRetry: number[][],
-    retryDelay: number,
-    forceReader: boolean,
-    cutoffAmount: number,
-    progressCallback: myprogressCallback | undefined,
-    countRetries = 0,
-  ): Promise<T> {
-    let responseStatus = 200;
-    try {
-      const _url = (typeof Request !== 'undefined' && url instanceof Request) ? url.clone() : url;
-      const response = await fetch(_url, fetchWithSignal);
-      ////console.log("response.statusText =", response.statusText);
-      ////console.log("response.userFinalURL =", response.useFinalURL);
-      responseStatus = response.status;
-      if (!response.ok) {
-        throw new FetchError(
-          'Fetch HTTP error! status: ' + response.status,
-          url,
-          response.status,
-        );
+      if (request.requestId === '') {
+        throw this.commonError('ArgumentEmpty', `requests[${index}].requestId`);
       }
-      let contentType = '';
-      let contentLength = 0;
-      if (response.headers) {
-        response.headers.forEach((value, key) => {
-          //console.log("response.header =", `${key} ==> ${value}`);
-          if (key.toLowerCase() == 'content-type') {
-            contentType = value.toLowerCase();
-          } else if (key.toLowerCase() == 'content-length') {
-            contentLength = parseInt(value);
-          }
-        });
+      // ids are compared as strings, so requestId "1" on item 0 collides with the generated id of item 1.
+      const id = request.requestId ?? String(index);
+      if (seen.has(id)) {
+        throw this.commonError('DuplicateKey', 'requestId = ' + id);
       }
-      let forceResponseReader = false;
-      if (forceReader && !response.bodyUsed && response.body) {
-        forceResponseReader = true;
-      }
-      let returnData;
-      if (contentType.match(/application\/[^+]*[+]?(json);?.*/i)) {
-        if (forceResponseReader) {
-          if (
-            cutoffAmount > 0 &&
-            contentLength > cutoffAmount * 1024 &&
-            !response.bodyUsed &&
-            response.body
-          ) {
-            returnData = await this.fetchBlobStream(
-              response,
-              uniqueId,
-              contentType,
-              contentLength,
-              progressCallback,
-            );
-            //const resp = await this.fetchBlobStream(response, uniqueId, contentType, contentLength, progressCallback);
-            //data = await resp.blob();
-          } else {
-            returnData = await this.fetchTextStream(
-              response,
-              'json',
-              uniqueId,
-              contentType,
-              contentLength,
-              progressCallback,
-            );
-          }
-        } else {
-          returnData = await response.json();
-        }
-      } else if (contentType.includes('text/')) {
-        if (forceResponseReader) {
-          if (
-            cutoffAmount > 0 &&
-            contentLength > cutoffAmount * 1024 &&
-            !response.bodyUsed &&
-            response.body
-          ) {
-            returnData = await this.fetchBlobStream(
-              response,
-              uniqueId,
-              contentType,
-              contentLength,
-              progressCallback,
-            );
-            //const resp = await this.fetchBlobStream(response, uniqueId, contentType, contentLength, progressCallback);
-            //data = await resp.blob();
-          } else {
-            returnData = await this.fetchTextStream(
-              response,
-              'text',
-              uniqueId,
-              contentType,
-              contentLength,
-              progressCallback,
-            );
-          }
-        } else {
-          returnData = await response.text();
-        }
-      } else {
-        // blob!
-        if (
-          forceResponseReader ||
-          (cutoffAmount > 0 &&
-            contentLength > cutoffAmount * 1024 &&
-            !response.bodyUsed &&
-            response.body)
-        ) {
-          returnData = await this.fetchBlobStream(
-            response,
-            uniqueId,
-            contentType,
-            contentLength,
-            progressCallback,
-          );
-          //const resp = await this.fetchBlobStream(response, uniqueId, contentType, contentLength, progressCallback);
-          //data = await resp.blob();
-        } else {
-          returnData = await response.blob();
-        }
-      }
-      return returnData;
-      //throw new FetchError('Should never happen', url, 0);
-    } catch (err) {
-      if (
-        this.shouldRetryRequest(
-          responseStatus,
-          maxRetries,
-          statusCodesToRetry,
-          countRetries,
-        )
-      ) {
-        countRetries++;
-        // Wait before retrying
-        await this.delay(retryDelay);
-        // Retry request.
-        return this.fetchWithRetry(
-          url,
-          fetchWithSignal,
-          uniqueId,
-          maxRetries,
-          statusCodesToRetry,
-          retryDelay,
-          forceReader,
-          cutoffAmount,
-          progressCallback,
-          countRetries,
-        );
-      } else {
-        // Can't do more...
-        throw err;
-      }
-    }
-  }
-
-  /**
-   * This is the core method that performs concurrent fetching. It builds an array of requests for the fetch()-method and then waits for them - via promise.allSettled() - to finish. The processing can be aborted in more ways, and this method supports 'global' abortOnError. Moreover each request can be controlled by the caller to abort single requests or all requests.
-   * @param {ConcurrentFetchOptions} - Object with named parameters: {progressCallback?, abortOnError?} 
-   * - progressCallback?: callback - (optional)
-   *   - uniqueId: string // Either set by requestId in the request array, or made as uniqueId. Can be used the refer to the request.
-   *   - completedRequestCount: number // Counts number of completed requests (both 'fulfilled' and 'rejected requests). Is 0 when chunks are being read.)
-   *   - totalRequestCount: number // The total number requests. Is 0 when chunks are being read.
-   *   - completedByteCount: number //  Counts number of completed chunk bytes read. Is 0 when reporting completedRequestCount.
-   *   - totalByteCount: number // The total number of bytes being read. Can be 0!. Is 0 when reporting totalRequestCount.
-   * - abortOnError?: boolean - (optional): If true then all further processing will be aborted on the first error raised.
-   * @returns {PromiseFulfilledResult<ConcurrentFetchResponse>} - A PromiseFulfilledResult of ConcurrentFetchResponse:
-   * - PromiseFulfilledResult<ConcurrentFetchResponse>[]:
-   *   - status: string; // Either 'rejected' or 'fulfilled'
-   *   - value: ConcurrentFetchResponse;
-   * - ConcurrentFetchResponse:
-   *   - id: string // Either set by requestId in the request array, or made as uniqueId. Can be used the refer to the request.
-   *   - stamp: number // Timestamp set when request finish
-   *   - data?: any // Response from the request. Only available on 'fulfilled' requests - that are not handled by callback
-   *   - error?: Error // Error object from the request. Only available on 'rejected' requests - that are not handled by callback
-   *   - message?: string // Error.message from the request. Only available on 'rejected' requests - that are not handled by callback
-   */
-  async concurrentFetch(
-    { progressCallback, abortOnError }: ConcurrentFetchOptions = {},
-  ): Promise<any[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
-    //const results: any[] = [];
-    let completedCount = 0;
-
-    const _abortOnError = abortOnError ?? false;
-    let _abortedOnError = false;
-    this.firstErrorRaised = null;
-
-    const fetchPromises = this.requests.map((request, index) => {
-      const {
-        url,
-        fetchOptions = {},
-        callback = null,
-        requestId = null,
-        maxRetries = 0,
-        statusCodesToRetry = [[100 - 199], [429 - 429], [500 - 599]],
-        retryDelay = 1000,
-        abortTimeout = 0,
-        forceReader = false,
-        cutoffAmount = 0,
-      } = request;
-      const uniqueId = requestId ? requestId.toString() : index.toString();
-      const abortSignal = (abortTimeout > 0) ? AbortSignal.any([ this.abortManager.createSignal(uniqueId), AbortSignal.timeout(abortTimeout), ]) : this.abortManager.createSignal(uniqueId);
-
-      // Default options (can be overridden)
-      // including Representation header: Content-Type
-      const defaultOptions = {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json; charset: UTF-8',
-        },
-        signal: abortSignal,
-      };
-
-      const fetchWithSignal = { ...defaultOptions, ...fetchOptions }; // signal: abortSignal
-
-      // Must remove 'Content-Type': 'multipart/form-data', since server expects:
-      // Content-Type: multipart/form-data; boundary=----WebKitFormBoundaryyEmKNDsBKjB7QEqu
-      return this.fetchWithRetry(
-        url,
-        fetchWithSignal,
-        uniqueId,
-        maxRetries,
-        statusCodesToRetry,
-        retryDelay,
-        forceReader,
-        cutoffAmount,
-        progressCallback,
-      )
-        .then((gotData) => {
-          const _timeStamp = Date.now();
-          const fetchResponse: ConcurrentFetchResponse = {
-            id: uniqueId,
-            stamp: _timeStamp,
-          };
-          if (callback) {
-            try {
-              callback(uniqueId, gotData, null, this.abortManager);
-            } catch (cbErr) {
-              console.log('Callback failed:', cbErr);
-            }
-          } else {
-            fetchResponse.data = gotData;
-          }
-          return Promise.resolve(fetchResponse);
-        })
-        .catch((gotError: Error) => {
-          const _timeStamp = Date.now();
-          if (!_abortedOnError) {
-            _abortedOnError = true;
-            this.firstErrorRaised = {
-              id: uniqueId,
-              stamp: _timeStamp,
-              error: gotError,
-              message: gotError.message ?? 'Error',
-            };
-          }
-          const fetchResponse: ConcurrentFetchResponse = {
-            id: uniqueId,
-            stamp: _timeStamp,
-          };
-          if (
-            gotError instanceof SyntaxError ||
-            (gotError.name && gotError.name === 'SyntaxError')
-          ) {
-            gotError = new JsonParseError(gotError.message, url);
-          }
-          if (callback) {
-            try {
-              callback(uniqueId, null, gotError, this.abortManager);
-            } catch (cbErr) {
-              console.log('Callback failed:', cbErr);
-            }
-          } else {
-            fetchResponse.error = gotError;
-          }
-          if (_abortOnError) {
-            this.abortAll();
-          }
-          return Promise.reject(fetchResponse);
-        })
-        .finally(() => {
-          completedCount++;
-          if (progressCallback && !_abortedOnError) {
-            try {
-              progressCallback(uniqueId, completedCount, this.requests.length, 0, 0);
-            } catch (pcbErr) {
-              console.log('ProgressCallback failed: ', pcbErr);
-            }
-          }
-        });
+      seen.add(id);
+      return id;
     });
+    this.requests = [...requests]; // shallow copy: later mutation of the caller's array has no effect
+  }
+
+  /**
+   * Performs all requests and resolves when every request has settled.
+   * Never rejects because of a failing request: inspect `ok` on each result.
+   * Results are in the same order as the requests.
+   *
+   * progressCallback(uniqueId, completedRequestCount, totalRequestCount, completedByteCount, totalByteCount):
+   * - request completion: (id, completed, total, 0, 0)
+   * - chunk reading:      (id, 0, 0, bytesRead, totalBytes) - totalBytes can be 0 (unknown / compressed).
+   *
+   * abortOnError: abort everything on the first error. Requests not yet started fail with an AbortError.
+   * concurrency:  max number of requests in flight. Defaults to unlimited.
+   */
+  async concurrentFetch<T = unknown>({
+    progressCallback,
+    abortOnError = false,
+    concurrency = Infinity,
+  }: ConcurrentFetchOptions = {}): Promise<ConcurrentFetchResult<T>[]> {
+    if (this.running) {
+      throw this.commonError('InvalidOperation', 'concurrentFetch is already running on this instance');
+    }
+    if (!(concurrency >= 1)) {
+      throw this.commonError('ValueError', 'concurrency must be >= 1');
+    }
+    this.running = true;
+    this.firstErrorRaised = null;
 
     try {
-      // Should I wait or should I go?
-      return await Promise.allSettled(fetchPromises);
-      //if (_abortOnError) {
-      //  const fetchResults = await Promise.allSettled(fetchPromises);
-      //  if (_abortedOnError) {
-      //    const rejected = fetchResults.filter(answer => answer.status === 'rejected');
-      //    if (rejected.length > 0) {
-      //      return rejected;
-      //    }
-      //  }
-      //  return fetchResults;
-      //} else {
-      //  return await Promise.allSettled(fetchPromises);
-      //}
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (gotError: any) {
-      _abortedOnError = true;
-      this.abortAll();
-      this.requests.forEach((request) =>
-        request.callback?.(
-          request.requestId ?? 'unknown',
-          null,
-          gotError,
-          this.abortManager,
-        ),
-      );
-      throw gotError;
+      const total = this.requests.length;
+      const run: RunState = { total, completed: 0, aborted: false, abortOnError, progressCallback };
+      // Create every controller up front, so abort(id)/abortAll() also reach requests still waiting for a slot.
+      const signals = this.ids.map((id) => this.abortManager.createSignal(id));
+      const results = new Array<ConcurrentFetchResult<T>>(total);
+
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < total) {
+          const index = next++;
+          results[index] = (await this.runOne(index, signals[index], run)) as ConcurrentFetchResult<T>;
+        }
+      };
+      const workerCount = Math.min(Math.floor(concurrency), total);
+      await Promise.all(Array.from({ length: workerCount }, worker));
+      return results;
+    } finally {
+      this.running = false;
     }
   }
 
   /**
-   *  Reads text-/json-data in chunks.
-   *
+   * Runs a single request. Never throws: returns a result object.
    */
-  async fetchTextStream(
-    fetchResponse: Response,
-    fetchType: string,
-    uniqueId: string,
-    contentType: string,
-    contentLength: number,
-    progressCallback: myprogressCallback | undefined,
-  ): Promise<string> {
-    if (!fetchResponse.body) {
-      throw new Error('Response body is empty.');
+  private async runOne(
+    index: number,
+    managerSignal: AbortSignal,
+    run: RunState,
+  ): Promise<ConcurrentFetchResult> {
+    const request = this.requests[index];
+    const id = this.ids[index];
+    const {
+      url,
+      fetchOptions = {},
+      callback,
+      maxRetries = 0,
+      statusCodesToRetry = DEFAULT_RETRY_RANGES,
+      retryDelay = 1000,
+      retryBackoff = 1,
+      retryJitter = false,
+      retryNonIdempotent = false,
+      abortTimeout = 0,
+      forceReader = false,
+      cutoffAmount = 0,
+    } = request;
+
+    const signals: AbortSignal[] = [managerSignal];
+    const timeoutController = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (abortTimeout > 0) {
+      signals.push(timeoutController.signal);
+      timer = setTimeout(
+        () =>
+          timeoutController.abort(
+            new DOMException(`Request timed out after ${abortTimeout} ms`, 'TimeoutError'),
+          ),
+        abortTimeout,
+      );
     }
-    const reader = fetchResponse.body.getReader();
-    let done, value;
-    let textChunks = '';
-    const decoder = new TextDecoder('utf-8');
-    while ((({ done, value } = await reader.read()), !done)) {
-      textChunks += decoder.decode(value, { stream: true });
-      if (progressCallback) {
+    if (fetchOptions.signal) signals.push(fetchOptions.signal);
+    if (isRequest(url)) signals.push(url.signal);
+    const signal = signals.length > 1 ? anySignal(signals) : managerSignal;
+
+    const resolved: ResolvedRequest = {
+      id,
+      url,
+      init: this.buildInit(url, fetchOptions, signal),
+      signal,
+      method: (fetchOptions.method ?? (isRequest(url) ? url.method : 'GET')).toUpperCase(),
+      maxRetries,
+      statusCodesToRetry,
+      retryDelay,
+      retryBackoff,
+      retryJitter,
+      retryNonIdempotent,
+      forceReader,
+      cutoffAmount,
+      progressCallback: run.progressCallback,
+    };
+
+    let result: ConcurrentFetchResult;
+    try {
+      const data = await this.executeRequest(resolved);
+      result = { ok: true, id, stamp: Date.now(), data };
+      if (callback) {
+        safeCall('Callback', () => callback(id, data, null, this.abortManager));
+      }
+    } catch (err) {
+      const error = toError(err);
+      result = { ok: false, id, stamp: Date.now(), error, message: error.message || 'Error' };
+      if (!this.firstErrorRaised) {
+        this.firstErrorRaised = result;
+      }
+      if (callback) {
+        safeCall('Callback', () => callback(id, null, error, this.abortManager));
+      }
+      if (run.abortOnError && !run.aborted) {
+        run.aborted = true;
+        this.abortAll();
+      }
+    } finally {
+      clearTimeout(timer);
+      this.abortManager.release(id);
+      run.completed++;
+      if (run.progressCallback && !run.aborted) {
+        const cb = run.progressCallback;
+        safeCall('ProgressCallback', () => cb(id, run.completed, run.total, 0, 0));
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Builds the RequestInit. Defaults are only applied for string/URL targets; a Request keeps its own
+   * method, headers and body unless fetchOptions explicitly override them.
+   */
+  private buildInit(
+    url: string | URL | Request,
+    fetchOptions: RequestInit,
+    signal: AbortSignal,
+  ): RequestInit {
+    const init: RequestInit = { ...fetchOptions, signal };
+    if (!isRequest(url)) {
+      const headers = new Headers({ Accept: DEFAULT_ACCEPT });
+      new Headers(fetchOptions.headers).forEach((value, key) => headers.set(key, value));
+      if (typeof fetchOptions.body === 'string' && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json; charset=UTF-8');
+      }
+      init.headers = headers;
+    }
+    return init;
+  }
+
+  /**
+   * One request including retries (loop based, with abortable delays).
+   */
+  private async executeRequest(req: ResolvedRequest): Promise<unknown> {
+    for (let attempt = 0; ; attempt++) {
+      if (req.signal.aborted) {
+        throw getAbortReason(req.signal);
+      }
+      let failure: unknown;
+      let isNetworkFailure = false;
+      try {
+        let response: Response;
         try {
-          progressCallback(uniqueId, 0, 0, textChunks.length, contentLength);
-        } catch (pcbErr) {
-          console.log('ProgressCallback failed: ', pcbErr);
-        }
-      }
-    }
-    // empty buffer...
-    textChunks += decoder.decode();
-    if (progressCallback) {
-      try {
-        progressCallback(uniqueId, 0, 0, textChunks.length, contentLength);
-      } catch (pcbErr) {
-        console.log('ProgressCallback failed: ', pcbErr);
-      }
-    }
-    if (fetchType == 'json') {
-      try {
-        return JSON.parse(textChunks);
-      } catch (err) {
-        // If not JsonParseError re-throw, otherwise return textChunks...
-        if (!(err instanceof SyntaxError)) {
+          // A Request body can only be consumed once, so every attempt gets its own clone.
+          response = await fetch(isRequest(req.url) ? req.url.clone() : req.url, req.init);
+        } catch (err) {
+          isNetworkFailure = err instanceof TypeError;
           throw err;
         }
+        if (response.ok) {
+          return await this.readBody(response, req);
+        }
+        throw await this.toFetchError(response, req.url);
+      } catch (err) {
+        failure = err;
       }
+
+      if (!this.isRetryable(failure, isNetworkFailure, attempt, req)) {
+        throw failure;
+      }
+      await this.delay(this.retryDelayFor(failure, attempt, req), req.signal);
     }
-    return textChunks;
+  }
+
+  private isRetryable(
+    failure: unknown,
+    isNetworkFailure: boolean,
+    attempt: number,
+    req: ResolvedRequest,
+  ): boolean {
+    if (req.signal.aborted || attempt >= req.maxRetries) {
+      return false;
+    }
+    if (!req.retryNonIdempotent && !IDEMPOTENT_METHODS.has(req.method)) {
+      return false;
+    }
+    if (failure instanceof FetchError) {
+      return inRanges(failure.status, req.statusCodesToRetry);
+    }
+    return isNetworkFailure;
+  }
+
+  private retryDelayFor(failure: unknown, attempt: number, req: ResolvedRequest): number {
+    if (failure instanceof FetchError && failure.retryAfterMs !== undefined) {
+      return failure.retryAfterMs;
+    }
+    const delay = req.retryDelay * req.retryBackoff ** attempt;
+    return req.retryJitter ? delay * (0.5 + Math.random() * 0.5) : delay;
+  }
+
+  /** Delay that rejects immediately when the signal aborts. */
+  private delay(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(getAbortReason(signal));
+        return;
+      }
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        reject(getAbortReason(signal));
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   /**
-   *  Reads blob-data in chunks.
-   *
+   * Builds a FetchError. Reading the body also releases the connection.
    */
-  async fetchBlobStream(
-    fetchResponse: Response,
-    uniqueId: string,
-    contentType: string,
-    contentLength: number,
-    progressCallback: myprogressCallback | undefined,
-  ): Promise<Blob> {
-    if (!fetchResponse.body) {
-      throw new Error('Response body is empty.');
-    }
-    //console.log("fetchBlobStream =", `${contentType} ==> ${contentLength}`);
-    const reader = fetchResponse.body.getReader();
-    const chunks = [];
-    let receivedLength = 0;
+  private async toFetchError(response: Response, url: string | URL | Request): Promise<FetchError> {
+    let body: string | undefined;
     try {
-      //const allChunks = new Uint8Array(contentLength);
-      //let receivedLength = 0;
-      //while (true) {
-      //    const { done, value } = await reader.read();
-      //    if (done) { break; }
-      //    allChunks.set(value, receivedLength);
-      //    receivedLength += value.length;
-      //    if (progressCallback) { progressCallback(uniqueId, 0, 0, receivedLength, contentLength); }
-      //}
-      while (true) {
+      body = (await response.text()).slice(0, MAX_ERROR_BODY_CHARS);
+    } catch {
+      // aborted or unreadable: the status is what matters
+    }
+    const retryAfterMs =
+      response.status === 429 || response.status === 503
+        ? parseRetryAfter(response.headers.get('retry-after'))
+        : undefined;
+    return new FetchError('Fetch HTTP error! status: ' + response.status, url, response.status, {
+      statusText: response.statusText,
+      headers: response.headers,
+      body,
+      retryAfterMs,
+    });
+  }
+
+  /**
+   * Reads the response body as json, text or blob.
+   * - Reader mode (forceReader, or size > cutoffAmount KB) reads chunks and reports byte progress.
+   * - Over the cutoff, the result is a Blob regardless of content type.
+   */
+  private async readBody(response: Response, req: ResolvedRequest): Promise<unknown> {
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    const declared = Number(response.headers.get('content-length'));
+    const contentLength = Number.isFinite(declared) && declared > 0 ? declared : 0;
+    // With Content-Encoding the header is the compressed size, but we count decoded bytes.
+    const encoding = response.headers.get('content-encoding');
+    const progressTotal = encoding && encoding.toLowerCase() !== 'identity' ? 0 : contentLength;
+
+    const isJson = JSON_CONTENT_TYPE.test(contentType);
+    const isText = !isJson && contentType.includes('text/');
+    const cutoffBytes = req.cutoffAmount > 0 ? req.cutoffAmount * 1024 : 0;
+    const overCutoffByHeader = cutoffBytes > 0 && contentLength > cutoffBytes;
+
+    if (response.body === null || !(req.forceReader || overCutoffByHeader)) {
+      return this.readDirect(response, req.url, contentType, isJson, isText);
+    }
+
+    const { chunks, exceededCutoff } = await this.readChunks(
+      response.body,
+      req,
+      progressTotal,
+      cutoffBytes,
+    );
+    if (overCutoffByHeader || exceededCutoff || !(isJson || isText)) {
+      return new Blob(chunks as BlobPart[], { type: contentType });
+    }
+    const text = this.decode(chunks, contentType);
+    return isJson ? this.parseJson(text, req.url) : text;
+  }
+
+  private async readDirect(
+    response: Response,
+    url: string | URL | Request,
+    contentType: string,
+    isJson: boolean,
+    isText: boolean,
+  ): Promise<unknown> {
+    if (isJson) {
+      const text = await response.text();
+      return this.parseJson(text, url);
+    }
+    return isText ? response.text() : response.blob();
+  }
+
+  private parseJson(text: string, url: string | URL | Request): unknown {
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw err instanceof SyntaxError ? new JsonParseError(err.message, url) : err;
+    }
+  }
+
+  private async readChunks(
+    body: ReadableStream<Uint8Array>,
+    req: ResolvedRequest,
+    totalBytes: number,
+    cutoffBytes: number,
+  ): Promise<ChunkReadResult> {
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    let exceededCutoff = false;
+    try {
+      for (;;) {
         const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
+        if (done) break;
         chunks.push(value);
-        receivedLength += value.length;
-        if (progressCallback) {
-          try {
-            progressCallback(uniqueId, 0, 0, receivedLength, contentLength);
-          } catch (pcbErr) {
-            console.log('ProgressCallback failed: ', pcbErr);
-          }
+        received += value.length; // bytes, not characters
+        if (cutoffBytes > 0 && received > cutoffBytes) {
+          exceededCutoff = true;
+        }
+        const cb = req.progressCallback;
+        if (cb) {
+          const bytes = received;
+          safeCall('ProgressCallback', () => cb(req.id, 0, 0, bytes, totalBytes));
         }
       }
-      const allChunks = new Uint8Array(receivedLength);
-      let position = 0;
-      for (const chunk of chunks) {
-        allChunks.set(chunk, position);
-        position += chunk.length;
-      }
-      //console.log(Date.now() + " - blob is streamed: " + receivedLength + "/" + contentLength);
-      return new Blob([allChunks]);
-      //return new Response(allChunks, {
-      //   status: fetchResponse.status,
-      //   statusText: fetchResponse.statusText,
-      //   headers: fetchResponse.headers
-      //});
-      //} catch(err) {
-      //    throw err;
+      return { chunks, exceededCutoff };
+    } catch (err) {
+      await reader.cancel(err).catch(() => undefined);
+      throw err;
     } finally {
       reader.releaseLock();
     }
   }
 
+  private decode(chunks: Uint8Array[], contentType: string): string {
+    const charset = /charset\s*=\s*"?([^";\s]+)/i.exec(contentType)?.[1] ?? 'utf-8';
+    let decoder: TextDecoder;
+    try {
+      decoder = new TextDecoder(charset);
+    } catch {
+      decoder = new TextDecoder('utf-8'); // unknown label
+    }
+    let text = '';
+    for (const chunk of chunks) {
+      text += decoder.decode(chunk, { stream: true });
+    }
+    return text + decoder.decode();
+  }
+
   /**
-   *  Returns the first error raised - or null.
-   *
+   * Returns the first error raised during the last concurrentFetch() - or null.
    */
-  getErrorRaised(): ConcurrentFetchResponse | null {
+  getErrorRaised(): ConcurrentFetchFailure | null {
     return this.firstErrorRaised;
   }
 
   /**
-   *  Check whether or not a retry-condition is met.
-   *  Based on the response.status and the statusCodesToRetry configured.
-   *
-   */
-  shouldRetryRequest(
-    responseStatus: number,
-    maxRetries: number,
-    statusCodesToRetry: number[][],
-    countRetries: number,
-  ): boolean {
-    if (maxRetries - countRetries < 1) {
-      return false;
-    }
-    let isInRange = false;
-    for (const [min, max] of statusCodesToRetry) {
-      if (responseStatus >= min && responseStatus <= max) {
-        isInRange = true;
-        break;
-      }
-    }
-    return isInRange;
-  }
-
-  /**
-   * Calls AbortManager.abort()
-   * see {@link AbortManager}
-   *
+   * Calls AbortManager.abort() - see {@link AbortManager}
    */
   abort(uniqueId: string): void {
     this.abortManager.abort(uniqueId);
   }
 
   /**
-   * Calls AbortManager.abortAll()
-   * see {@link AbortManager}
+   * Calls AbortManager.abortAll() - see {@link AbortManager}
    */
   abortAll(): void {
     this.abortManager.abortAll();
   }
 
-  /**
-   * Returns a new Error with a common error message.
-   */
-  CommonError(errorType: string, message: string): Error {
-    let errorMessage = '';
-
-    switch (errorType) {
-      case 'ArgumentEmpty':
-        errorMessage = 'Argument empty: ' + message;
-        break;
-      case 'ArgumentMissing':
-        errorMessage = 'Argument missing: ' + message;
-        break;
-      case 'InvalidArgument':
-        errorMessage = 'Argument is invalid: ' + message;
-        break;
-      case 'DuplicateKey':
-        errorMessage = 'Duplicate key: ' + message;
-        break;
-      case 'ValueError':
-        errorMessage = 'Value error: ' + message;
-        break;
-      default:
-        errorMessage = message;
-    }
-
-    const error = new Error(errorMessage);
+  private commonError(errorType: string, message: string): Error {
+    const prefixes: Record<string, string> = {
+      ArgumentEmpty: 'Argument empty: ',
+      ArgumentMissing: 'Argument missing: ',
+      InvalidArgument: 'Argument is invalid: ',
+      DuplicateKey: 'Duplicate key: ',
+      ValueError: 'Value error: ',
+      InvalidOperation: 'Invalid operation: ',
+    };
+    const error = new Error((prefixes[errorType] ?? '') + message);
     error.name = errorType;
     return error;
   }

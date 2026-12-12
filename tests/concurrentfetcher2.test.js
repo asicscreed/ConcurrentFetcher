@@ -20,18 +20,37 @@ describe('ConcurrentFetcher', () => {
         ];
         fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
 
-        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result1' }), headers: new Map([["content-type","application/json"]])});
-        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result2' }), headers: new Map([["content-type","application/json"]])});
+        //mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result1' }), headers: new Map([["content-type","application/json"]])});
+        //mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result2' }), headers: new Map([["content-type","application/json"]])});
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          text: async () => JSON.stringify({ data: 'result1' }),
+          headers: new Map([['content-type', 'application/json']]),
+        });
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          text: async () => JSON.stringify({ data: 'result2' }),
+          headers: new Map([['content-type', 'application/json']]),
+        });
 
-        const result = await fetcher.concurrentFetch();
-        const errors = result.filter(answer => answer.status === 'rejected');
-        const results = result.filter(answer => answer.status !== 'rejected');
-//console.log(results);
+        const data = await fetcher.concurrentFetch();
+        //const errors = result.filter(answer => answer.status === 'rejected');
+        //const results = result.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
+        //console.log(errors);
 
         expect(errors.length).toEqual(0);
         expect(results.length).toEqual(2);
-        expect(results[0].value.data).toEqual({ data: 'result1' });
-        expect(results[1].value.data).toEqual({ data: 'result2' });
+        //expect(results[0].value.data).toEqual({ data: 'result1' });
+        //expect(results[1].value.data).toEqual({ data: 'result2' });
+        expect(results[0].data).toEqual({ data: 'result1' });
+        expect(results[1].data).toEqual({ data: 'result2' });
         expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
@@ -43,16 +62,30 @@ describe('ConcurrentFetcher', () => {
         fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
 
         mockFetch.mockRejectedValueOnce(new Error('Fetch error 1'));
-        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result2' }), headers: new Map([["content-type","application/json"]])});
+        //mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result2' }), headers: new Map([["content-type","application/json"]])});
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          text: async () => JSON.stringify({ data: 'result2' }),
+          headers: new Map([['content-type', 'application/json']]),
+        });
 
-        const result = await fetcher.concurrentFetch();
-        const errors = result.filter(answer => answer.status === 'rejected');
-        const results = result.filter(answer => answer.status !== 'rejected');
+        const data = await fetcher.concurrentFetch();
+        //const errors = result.filter(answer => answer.status === 'rejected');
+        //const results = result.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
 
         expect(results.length).toBe(1);
-        expect(results[0].value.data).toEqual({ data: 'result2' });
+        //expect(results[0].value.data).toEqual({ data: 'result2' });
+        expect(results[0].data).toEqual({ data: 'result2' });
         expect(errors.length).toBe(1);
-        expect(errors[0].reason.error.message).toBe('Fetch error 1');
+        //expect(errors[0].reason.error.message).toBe('Fetch error 1');
+        expect(errors[0].error.message).toBe('Fetch error 1');
         expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
@@ -62,13 +95,21 @@ describe('ConcurrentFetcher', () => {
 
         mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '{invalid json}', headers: new Map([["content-type","application/json"]])});
 
-        const result = await fetcher.concurrentFetch();
-        const errors = result.filter(answer => answer.status === 'rejected');
-        const results = result.filter(answer => answer.status !== 'rejected');
+        const data = await fetcher.concurrentFetch();
+        //const errors = result.filter(answer => answer.status === 'rejected');
+        //const results = result.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
 
         expect(results.length).toEqual(0);
         expect(errors.length).toBe(1);
-        expect(errors[0].reason.error.name).toBe('TypeError');
+        //expect(errors[0].reason.error.name).toBe('TypeError');
+        expect(errors[0].error.name).toBe('JsonParseError');
         expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
@@ -93,7 +134,12 @@ describe('ConcurrentFetcher', () => {
         fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
 
         const reqJson = { data: 'result1' };
-        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => (reqJson), headers: new Map([["content-type","application/json"]])});
+        //mockFetch.mockResolvedValueOnce({ ok: true, json: async () => (reqJson), headers: new Map([["content-type","application/json"]])});
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          text: async () => JSON.stringify(reqJson),
+          headers: new Map([['content-type', 'application/json']]),
+        });
 
         await fetcher.concurrentFetch();
 
@@ -133,15 +179,33 @@ describe('ConcurrentFetcher', () => {
       const requests = [{ url: 'https://example.com/api/1', forceReader: true }];
       fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
 
-      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result1' }), headers: new Map([["content-type","application/json"]])});
+      //mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'result1' }), headers: new Map([["content-type","application/json"]])});
+      const encoded = new TextEncoder().encode(JSON.stringify({ data: 'result1' }));
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        headers: new Map([['content-type', 'application/json']]),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoded);
+            controller.close();
+          },
+        }),
+      });
 
-      const result = await fetcher.concurrentFetch();
-      const errors = result.filter(answer => answer.status === 'rejected');
-      const results = result.filter(answer => answer.status !== 'rejected');
+      const data = await fetcher.concurrentFetch();
+      //const errors = result.filter(answer => answer.status === 'rejected');
+      //const results = result.filter(answer => answer.status !== 'rejected');
+      const { results, errors } = data.reduce(
+        (result, item) => {
+          (item.ok ? result.results : result.errors).push(item);
+          return result;
+        },
+        { results: [], errors: [] }
+      );
 
       expect(results.length).toEqual(1);
       if (results.length > 0) {
-        expect(results[0].value.data).toEqual({ data: 'result1' });
+        expect(results[0].data).toEqual({ data: 'result1' });
       }
     });
 
@@ -204,7 +268,8 @@ describe('ConcurrentFetcher', () => {
         expect(errors.length).toEqual(0);
         expect(results.length).toEqual(1);
         if (results.length > 0) {
-            const blob = results[0].value.data;
+            //const blob = results[0].value.data;
+            const blob = results[0].data;
             expect(blob.size).toEqual(totalByteLength);
         }
     });
@@ -221,7 +286,8 @@ describe('ConcurrentFetcher', () => {
       try {
           fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
       } catch (error) {
-          expect(error.message).toEqual('Argument empty: requests');
+          //expect(error.message).toEqual('Argument empty: requests');
+          expect(error.message).toEqual('Argument missing: requests[0].url');
       }
 
       requests = {url: 'https://example.com/api/1'};

@@ -19,13 +19,22 @@ describe('ConcurrentFetcher class', () => {
         const requests = [ { url: 'https://api.example.com/doesntmatter' } ];
         const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
         const data = await fetcher.concurrentFetch();
-        const errors = data.filter(answer => answer.status === 'rejected');
-        const results = data.filter(answer => answer.status !== 'rejected');
+//console.log(data);
+        //const errors = data.filter(answer => answer.status === 'rejected');
+        //const results = data.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
         expect(errors.length).toEqual(0);
         expect(results.length).toEqual(1);
         if (results.length > 0) {
 //console.log(results);
-            expect(results[0].value.data).toEqual(mockResponseData);
+            //expect(results[0].value.data).toEqual(mockResponseData);
+            expect(results[0].data).toEqual(mockResponseData);
         }
     });
 
@@ -51,7 +60,8 @@ describe('ConcurrentFetcher class', () => {
         expect(errors.length).toEqual(0);
         expect(results.length).toEqual(1);
         if (results.length > 0) {
-            expect(results[0].value.data).toEqual(mockResponseData);
+            //expect(results[0].value.data).toEqual(mockResponseData);
+            expect(results[0].data).toEqual(mockResponseData);
         }
     });
 
@@ -69,13 +79,22 @@ describe('ConcurrentFetcher class', () => {
         const requests = [ { url: tstUrl, requestId: tstRequestId } ];
         const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
         const data = await fetcher.concurrentFetch();
-        const errors = data.filter(answer => answer.status === 'rejected');
-        const results = data.filter(answer => answer.status !== 'rejected');
+//console.log(data);
+        //const errors = data.filter(answer => answer.status === 'rejected');
+        //const results = data.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
         expect(results.length).toEqual(0);
         expect(errors.length).toEqual(1);
         if (errors.length > 0) {
 //console.log(errors[0]);
-            const { id, stamp, error } = errors[0].reason;
+            //const { id, stamp, error } = errors[0].reason;
+            const { id, stamp, error } = errors[0];
             //const errorType = (error instanceof ConcurrentFetcher.FetchError) ? 'FetchError' : 'Error';
             //expect(errorType).toEqual('FetchError');
             //if (errorType == 'FetchError') { expect(error.status).toEqual(tstStatus); }
@@ -97,12 +116,20 @@ describe('ConcurrentFetcher class', () => {
         const requests = [ { url: tstUrl, requestId: tstRequestId } ];
         const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
         const data = await fetcher.concurrentFetch();
-        const errors = data.filter(answer => answer.status === 'rejected');
-        const results = data.filter(answer => answer.status !== 'rejected');
+        //const errors = data.filter(answer => answer.status === 'rejected');
+        //const results = data.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
         expect(results.length).toEqual(0);
         expect(errors.length).toEqual(1);
         if (errors.length > 0) {
-            const { id, stamp, error } = errors[0].reason;
+            //const { id, stamp, error } = errors[0].reason;
+            const { id, stamp, error } = errors[0];
             //const errorType = (error instanceof TypeError) ? "TypeError" : "Error";
             //expect(errorType).toEqual('TypeError');
             //if (errorType == 'TypeError') { expect(error.message).toEqual(tstMessage); }
@@ -141,7 +168,8 @@ describe('ConcurrentFetcher class', () => {
         expect(results.length).toEqual(1);
         if (results.length > 0) {
 //console.log(results);
-            expect(results[0].value.data).toEqual(mockResponseData);
+            //expect(results[0].value.data).toEqual(mockResponseData);
+            expect(results[0].data).toEqual(mockResponseData);
         }
     });
 
@@ -168,14 +196,22 @@ describe('ConcurrentFetcher class', () => {
         ];
         const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
         const data = await fetcher.concurrentFetch();
-        const errors = data.filter(answer => answer.status === 'rejected');
-        const results = data.filter(answer => answer.status !== 'rejected');
+        //const errors = data.filter(answer => answer.status === 'rejected');
+        //const results = data.filter(answer => answer.status !== 'rejected');
+        const { results, errors } = data.reduce(
+          (result, item) => {
+            (item.ok ? result.results : result.errors).push(item);
+            return result;
+          },
+          { results: [], errors: [] }
+        );
         //if (results.length == 1) { console.log(results[0]); }
         expect(results.length).toEqual(0);
         expect(errors.length).toEqual(1);
         if (errors.length > 0) {
         ////    console.log(errors);
-            const { id, stamp, error } = errors[0].reason;
+            //const { id, stamp, error } = errors[0].reason;
+            const { id, stamp, error } = errors[0];
             //const errorType = (error instanceof ConcurrentFetcher.JsonParseError) ?
             //        'JsonParseError' : (error instanceof SyntaxError) ?
             //        'SyntaxError' : 'Error';
