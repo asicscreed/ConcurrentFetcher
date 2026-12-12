@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ConcurrentFetcher test</title>
+  <script type="text/javascript" src="../../dist/concurrentfetcher.iife.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+    }
+  </style>
+<head>
+<body>
+<h1>Test of various settings of the ConcurrentFetcher javascript class</h1>
+<h3>Backend for the requests are <a href="https://jsonplaceholder.typicode.com/">JSONPlaceholder</a> and <a href="https://httpbin.org">httpbin.org</a></h3> 
+<h4>The tests fetches <i>photos</i> and <i>comments</i> from JSONPlaceholder - and - a single call to httpbin.org to show request headers.</h4>
+<p>More examples:
+ <a href="./blobexample1.html">Blob Example1</a>
+, <a href="./php_example1.html">Abort Example1</a>
+, <a href="./bigimage1.html">Large Image Example1</a>
+, <a href="./abortonerror.html">Abort On Error</a>
+</p>
+<p>Examples shown in README.md:
+ <a href="./example1.html">Example1</a>
+, <a href="./example2.html">Example2</a>
+</p>
+<label for="idno">Id number to fetch:</label>
+<input type="number" name="idno" id="idno" value="10"/>
+&nbsp;<label for="noofreq">No. of requests:</label>
+<input type="number" name="noofreq" id="noofreq" value="3"/>
+<label for="checkAbortOnError">&nbsp;&nbsp;AbortOnError</label>
+<input type="checkbox" id="checkAbortOnError" name="checkAbortOnError">
+<br>
+<br><u>RESULTS1:</u><br><code id="result1Code"></code>
+<br><u>RESULTS2:</u><br><code id="result2Code"></code>
+<br><u>ERRORS:</u><br><code id="errorsCode"></code>
+<br><u>PROGRESS:</u><br><code id="progressCode"></code>
+<br>
+<br><button id="btn1" onclick="void();">runCallbacksAndAbortAll</button><p>
+Fetches both <i>photos</i> and <i>comments</i>. The (starting) "Id number to fetch" is taken from the above input. The "No. of requests" generates that number of requests (changing Id number accordingly).
+<span>Expect to se the entire test succeed and responses in RESULT1: and RESULT2:. The sequential requests will not be responding in order. That is the point of it all ;-)</span>
+<br><br><b>abortAll:</b> When <i>photo id</i> #11 is returned to the callback (in RESULT1:) - then it will abort all subsequent/pending requests! - and it will be obvious that something extraordinary happened. If <i>photo id</i> 11 is processed last - then the cancellation will have no effect...
+<br><i>Example showing <a href="./php_example1.html">cancellation of a single request</a></i>
+</p>
+<br><button id="btn3" onclick="void();">runWithoutCallback</button><p>
+The parameters are the same as for the above (runCallbacksAndAbortAll) test.
+When running without callback there will be only 1 response - and that happens when all requests are done processing. Progress will indicate that the requests are processing - and you will notice that they don't finish in the sequence (req.id) they were started. But the content of the total response will be in sequence!
+<br>If any error occur then it will be returned as part of the total response.
+</p>
+<br><button id="btn4" onclick="void();">runWithHeadersAndFail</button><p>Calls httpbin to show headers being received. "Accept","Content-Type" and "Accept-Language" is requested.
+<br>And then calls an invalid url (returns 404) - with and without callback - and with and without retry - to show how an error situation is being handled. Check the console log: It must show how many fetches that have been requested. There must be 4!. 1 for <i>httpbin</i> and 2 for <i>jsonplaceholder</i> and 1 extra retry. Furthermore some browers raises the fetch (http) 404 error - others do not...
+<br>IF AbortOnError is being checked, then all further processing stops after the first error has been raised...
+<br>No matter which error situation occurs, then it must be (able to be) catched by the solution.
+</p>
+<script>
+'option strict';
+
+const idnoInput = document.getElementById('idno');
+const noofreqInput = document.getElementById('noofreq');
+const checkAbortOnError = document.getElementById('checkAbortOnError');
+const progressDiv = document.getElementById('progressCode');
+const result1Div = document.getElementById('result1Code');
+const result2Div = document.getElementById('result2Code');
+const errorDiv = document.getElementById('errorsCode');
+    
+const runCallbacksAndAbortAll = document.getElementById('btn1');
+runCallbacksAndAbortAll.onclick = async function runCallbacksAndAbortAll() {
+  const getidno = parseInt(idnoInput.value);
+  const noofreq = parseInt(noofreqInput.value);
+  progressDiv.innerHTML = '';
+  result1Div.innerHTML = '';
+  result2Div.innerHTML = '';
+  errorDiv.innerHTML = '';
+  const progressCallback = (uniqueId, completed, total, byteComplete, byteTotal) => {
+    progressDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+': '+completed+'/'+total+'<br>';
+  };
+  const requests = [];
+  for (let ii = 0, reqid = 0; ii < noofreq && ii < 100 && ii < (500-getidno); ii++) {
+    reqid = getidno+ii;
+    requests.push({
+      url: 'https://jsonplaceholder.typicode.com/photos/'+reqid,
+      fetchOptions: { method: 'GET' },
+      callback: (uniqueId, data, error, abortManager) => {
+        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' photos Error: '+error.message+'<br>';
+        else result1Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' photos id:'+data.id+' - '+data.title+'<br>';
+        if (data && data.id === 11) abortManager.abortAll(); // NB! Aborts all
+      }
+    });
+    requests.push({
+      url: 'https://jsonplaceholder.typicode.com/comments/'+reqid,
+      fetchOptions: { method: 'GET' },
+      callback: (uniqueId, data, error, abortManager) => {
+        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' comments Error: '+error.message+'<br>';
+        else result2Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' comments id:'+data.id+' - '+data.name+'<br>';
+      },
+    });
+  }
+
+  const starttime = Date.now();
+  const abortOnError = checkAbortOnError.checked;
+  const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
+  fetcher.concurrentFetch({ progressCallback, abortOnError })
+  .then((fetchResult) => {
+      if (fetcher.getErrorRaised()) {
+          progressDiv.innerHTML += Date.now()+' First error raised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
+      } else {
+          progressDiv.innerHTML += Date.now()+' NO ERRORS!<br>';
+      }
+      progressDiv.innerHTML += Date.now()+' ALL PROCESSING IS COMPLETED NOW! TOOK: '+(Date.now()-starttime)+'ms.<br>';
+  })
+  .catch((e) => {
+      console.error(e);
+      progressDiv.innerHTML += Date.now()+' ERROR HAS BEEN CATCHED - WHICH SHOULD NOT HAPPEN! '+e.message;
+  });
+}
+
+const runWithoutCallback = document.getElementById('btn3');
+runWithoutCallback.onclick = async function runWithoutCallback() {
+  const getidno = parseInt(idnoInput.value);
+  const noofreq = parseInt(noofreqInput.value);
+  progressDiv.innerHTML = '';
+  result1Div.innerHTML = '';
+  result2Div.innerHTML = '';
+  errorDiv.innerHTML = '';
+  const progressCallback = (uniqueId, completed, total, byteComplete, byteTotal) => {
+    progressDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+': '+completed+'/'+total+'<br>';
+  };
+  const requests = [];
+  for (let ii = 0, reqid = 0; ii < noofreq && ii < 100 && ii < (500-getidno); ii++) {
+    reqid = getidno+ii;
+    requests.push(
+        { url: 'https://jsonplaceholder.typicode.com/comments/'+reqid },
+        { url: 'https://jsonplaceholder.typicode.com/photos/'+reqid }
+    );
+  }
+  const starttime = Date.now();
+  const abortOnError = checkAbortOnError.checked;
+  const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
+  fetcher.concurrentFetch({ progressCallback, abortOnError })
+  .then((fetchResult) => {
+      if (fetcher.getErrorRaised()) {
+          progressDiv.innerHTML += Date.now()+' First error raised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
+          //const rfirstErrorRaisedejected = fetchResult.filter(answer => answer.status === 'rejected');
+          const { results, errors } = fetchResult.reduce(
+            (result, item) => {
+              (item.ok ? result.results : result.errors).push(item);
+              return result;
+            },
+            { results: [], errors: [] }
+          );
+          if (errors.length > 0) {
+              progressDiv.innerHTML += Date.now()+' Detailed errors: '+JSON.stringify(errors)+'<br>';
+          } else {
+              progressDiv.innerHTML += Date.now()+' THIS SHOULD NOT HAPPEN! firstErrorRaised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
+          }
+      } else {
+          progressDiv.innerHTML += Date.now()+' NO ERRORS!<br>';
+      }
+      let gotData = false;
+      for (let i = 0; i < fetchResult.length; i++) {
+          //if (fetchResult[i].status !== 'rejected') {}
+          if (fetchResult[i].ok) {
+              gotData = true;
+              //const dataContent = fetchResult[i].value;
+              const dataContent = fetchResult[i];
+              if (dataContent.data.name) {
+                  result2Div.innerHTML += Date.now()+' - req.id:'+dataContent.id+' comments id:'+dataContent.data.id+' - '+dataContent.data.name+'<br>';
+              } else {
+                  result1Div.innerHTML += Date.now()+' - req.id:'+dataContent.id+' photos id:'+dataContent.data.id+' - '+dataContent.data.title+'<br>';
+              }
+          }
+      }
+      if (!gotData) {
+          progressDiv.innerHTML += Date.now()+' RESULT IS EMPTY (which is NOT expected) <br>';
+      }
+      progressDiv.innerHTML += Date.now()+' ALL PROCESSING IS COMPLETED NOW! TOOK: '+(Date.now()-starttime)+'ms.<br>';
+  })
+  .catch((e) => {
+      console.error(e);
+      progressDiv.innerHTML += Date.now()+' ERROR HAS BEEN CATCHED - WHICH SHOULD NOT HAPPEN! '+e.message;
+  });
+}
+
+const runWithHeadersAndFail = document.getElementById('btn4');
+runWithHeadersAndFail.onclick = async function runWithHeadersAndFail() {
+  progressDiv.innerHTML = '';
+  result1Div.innerHTML = '';
+  result2Div.innerHTML = '';
+  errorDiv.innerHTML = '';
+  const progressCallback = (uniqueId, completed, total, byteComplete, byteTotal) => {
+    progressDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+': '+completed+'/'+total+'<br>';
+  };
+  const requests = [
+    { url: 'https://httpbin.org/headers',
+      fetchOptions: {
+        credentials: 'include',
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json; charset=utf-8',
+          'Accept-Language': 'de, en-gb;q=0.8, en;q=0.7'
+        }
+      },
+      callback: (uniqueId, data, error, abortManager) => {
+        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' Callback got error: '+JSON.stringify(error)+'<br>';
+        else result1Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' headers:'+JSON.stringify(data)+'<br>';
+      }
+    },
+    { url: 'https://jsonplaceholder.typicode.com/invalid-url', fetchOptions: { headers: { 'mode': 'cors' } } },
+    { url: 'https://jsonplaceholder.typicode.com/invalid-url/',
+      fetchOptions: { method: 'GET', headers: { 'Accept': 'multipart/form-data' } },
+      maxRetries: 1,
+      statusCodesToRetry: [[100, 199], [404, 429], [500, 599]],
+      callback: (uniqueId, data, error, abortManager) => {
+        if (error) errorDiv.innerHTML += Date.now()+' - req.id:'+uniqueId+' Callback got error: '+JSON.stringify(error)+' - '+error.message+'<br>';
+        else result1Div.innerHTML += Date.now()+' - req.id:'+uniqueId+' results id:'+data.id+' - '+data.name+'<br>';
+      }
+    }
+  ];
+
+  const starttime = Date.now();
+  const abortOnError = checkAbortOnError.checked;
+  const fetcher = new ConcurrentFetcher.ConcurrentFetcher(requests);
+  fetcher.concurrentFetch({ progressCallback, abortOnError })
+  .then((fetchResult) => {
+      if (fetcher.getErrorRaised()) {
+          progressDiv.innerHTML += Date.now()+' First error raised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
+          //const rejected = fetchResult.filter(answer => answer.status === 'rejected');
+          const { results, errors } = fetchResult.reduce(
+            (result, item) => {
+              (item.ok ? result.results : result.errors).push(item);
+              return result;
+            },
+            { results: [], errors: [] }
+          );
+          if (errors.length > 0 ) {
+              progressDiv.innerHTML += Date.now()+' Detailed errors: '+JSON.stringify(errors)+'<br>';
+          } else {
+              progressDiv.innerHTML += Date.now()+' THIS SHOULD NOT HAPPEN! firstErrorRaised: '+JSON.stringify(fetcher.getErrorRaised())+'<br>';
+          }
+      } else {
+          progressDiv.innerHTML += Date.now()+' NO ERRORS!<br>';
+      }
+      let gotData = false;
+      for (let i = 0; i < fetchResult.length; i++) {
+          //if (fetchResult[i].status !== 'rejected') {}
+          if (fetchResult[i].ok) {
+              gotData = true;
+              //const dataContent = fetchResult[i].value; 
+              const dataContent = fetchResult[i]; 
+              result2Div.innerHTML += Date.now()+' - Tracking req.id:'+dataContent.id+' JSON:'+JSON.stringify(dataContent)+'<br>';
+          }
+      }
+      if (!gotData) {
+          progressDiv.innerHTML += Date.now()+' RESULT IS EMPTY (which is NOT expected) <br>';
+      }
+      progressDiv.innerHTML += Date.now()+' ALL PROCESSING IS COMPLETED NOW! TOOK: '+(Date.now()-starttime)+'ms.<br>';
+  })
+  .catch((e) => {
+      console.error(e);
+      progressDiv.innerHTML += Date.now()+' ERROR HAS BEEN CATCHED - WHICH SHOULD NOT HAPPEN! '+e.message;
+  });
+}
+</script>
+</body>
+</html>
